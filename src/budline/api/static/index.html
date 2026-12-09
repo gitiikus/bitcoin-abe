@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>budline</title>
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <header>
+    <h1>budline</h1>
+    <form id="login">
+      <input id="token" type="password" placeholder="API token" autocomplete="off" required>
+      <button type="submit">Use token</button>
+      <button type="button" id="logout" hidden>Forget token</button>
+    </form>
+  </header>
+  <main>
+    <section id="status" role="status"></section>
+    <nav id="farms"></nav>
+    <section id="farm" hidden>
+      <div class="headline">
+        <h2 id="farm-name"></h2>
+        <span id="worst" class="level"></span>
+        <span id="as-of" class="muted"></span>
+      </div>
+      <h3>Blocks</h3>
+      <table id="blocks">
+        <thead><tr><th>Block</th><th>Crop</th><th>Level</th><th>Canopy</th><th>T10</th><th>Low</th><th>Start</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <h3>Open alerts</h3>
+      <ul id="alerts"></ul>
+      <h3>Supplies</h3>
+      <ul id="supplies"></ul>
+    </section>
+  </main>
+  <script src="dashboard.js"></script>
+</body>
+</html>

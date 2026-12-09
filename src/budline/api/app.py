@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from budline import __version__
 from budline.api import metrics
@@ -26,6 +28,8 @@ from budline.cache import RateLimiter, TtlCache
 from budline.config import Settings, get_settings
 from budline.db import Database
 from budline.operations import Conflict
+
+STATIC = Path(__file__).parent / "static"
 
 
 def create_app(
@@ -68,16 +72,9 @@ def create_app(
     def health():
         return {"ok": True, "version": __version__}
 
-    app.include_router(farms.router)
-    app.include_router(readings.router)
+    for module in (farms, readings, alerts, operations, hooks, reports, admin, controllers, supplies, offsets,
+                   metrics):
+        app.include_router(module.router)
     app.include_router(readings.calibration_router)
-    app.include_router(alerts.router)
-    app.include_router(operations.router)
-    app.include_router(hooks.router)
-    app.include_router(reports.router)
-    app.include_router(admin.router)
-    app.include_router(controllers.router)
-    app.include_router(supplies.router)
-    app.include_router(offsets.router)
-    app.include_router(metrics.router)
+    app.mount("/dashboard", StaticFiles(directory=STATIC, html=True), name="dashboard")
     return app

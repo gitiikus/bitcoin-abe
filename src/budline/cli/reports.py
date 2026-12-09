@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+from typing import Annotated
+from zoneinfo import ZoneInfo
+
+import typer
+
+from budline.cli.core import app, farm_by_name, now, state
+
+report_app = typer.Typer(no_args_is_help=True, help="Season reports as CSV.")
+app.add_typer(report_app, name="report")
+
+
+def _span(start: str | None, end: str | None, tz: ZoneInfo) -> tuple[datetime, datetime]:
+    last = date.fromisoformat(end) if end else now().astimezone(tz).date()
+    first = date.fromisoformat(start) if start else last - timedelta(days=30)
+    return datetime.combine(first, time(0), tzinfo=tz), datetime.combine(last + timedelta(days=1), time(0), tzinfo=tz)
+
+
+@report_app.command("events")
+def report_events(
+    farm: str,
+    start: Annotated[str | None, typer.Option("--from")] = None,
+    end: Annotated[str | None, typer.Option("--to")] = None,
+) -> None:
+    from budline.reports import events_csv, farm_events
+
+    with state.db.transaction() as s:
+        f = farm_by_name(s, farm)
+        tz = ZoneInfo(f.timezone)
+        lo, hi = _span(start, end, tz)
+        typer.echo(events_csv(farm_events(s, f.id, lo, hi), tz), nl=False)
+
+
+@report_app.command("equipment")
+def report_equipment(
+    farm: str,
+    start: Annotated[str | None, typer.Option("--from")] = None,
+    end: Annotated[str | None, typer.Option("--to")] = None,
+) -> None:
+    from budline.reports import Prices, equipment_use, usage_csv
+
+    with state.db.transaction() as s:
+        f = farm_by_name(s, farm)
+        lo, hi = _span(start, end, ZoneInfo(f.timezone))
+        rows = equipment_use(s, f.id, lo, hi, now())
+    typer.echo(usage_csv(rows, Prices.from_settings(state.settings)), nl=False)
