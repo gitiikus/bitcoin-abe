@@ -8,6 +8,7 @@ from enum import StrEnum
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from budline.alerts.messages import alert_text
 from budline.db.models import AlertRow, ContactRow, DeliveryRow
 from budline.engine import RiskLevel
 
@@ -178,13 +179,6 @@ def contacts_for(session: Session, farm_id: int, tier: int, level: int, block: s
     return out
 
 
-def render(alert: AlertRow, sig: Signal, resolved: bool = False) -> str:
-    if resolved:
-        return f"CLEAR {alert.subject}: {sig.summary}"
-    label = RiskLevel(alert.level).label.upper().replace("_", " ")
-    return f"{label} {alert.subject}: {sig.summary} (reply ACK {alert.id})"
-
-
 def notify(
     session: Session,
     alert: AlertRow,
@@ -193,7 +187,7 @@ def notify(
     tier: int,
     resolved: bool = False,
 ) -> list[DeliveryRow]:
-    body = render(alert, sig, resolved)
+    body = alert_text(alert.id, alert.subject, alert.level, sig.summary, resolved)
     queued = []
     for c in contacts_for(session, alert.farm_id, tier, alert.peak_level if resolved else alert.level, sig.block):
         for channel, address in (("sms", c.phone), ("email", c.email)):

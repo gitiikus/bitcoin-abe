@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from budline.db.models import ApiTokenRow
+
+PREFIX_LEN = 8
+TOKEN_TAG = "bdl"
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedToken:
+    row: ApiTokenRow
+    plaintext: str
+
+
+def _digest(secret: str, pepper: str) -> str:
+    return hmac.new(pepper.encode(), secret.encode(), hashlib.sha256).hexdigest()
+
+
+def issue(
+    session: Session,
+    pepper: str,
+    label: str,
+    scopes: list[str],
+    *,
+    user_id: int | None = None,
+    station_id: int | None = None,
+    expires_at: datetime | None = None,
+) -> IssuedToken:
+    if (user_id is None) == (station_id is None):
+        raise ValueError("a token belongs to exactly one user or one station")
+    prefix = secrets.token_hex(PREFIX_LEN // 2)
+    secret = secrets.token_urlsafe(32)
+    row = ApiTokenRow(
+        user_id=user_id,
+        station_id=station_id,
+        label=label,
+        prefix=prefix,
+        secret_hash=_digest(secret, pepper),
+        scopes=sorted(set(scopes)),
+        expires_at=expires_at,
+    )
+    session.add(row)
+    session.flush()
+    return IssuedToken(row, f"{TOKEN_TAG}_{prefix}_{secret}")
+
+
+def parse(plaintext: str) -> tuple[str, str] | None:
+    parts = plaintext.strip().split("_", 2)
+    if len(parts) != 3 or parts[0] != TOKEN_TAG or len(parts[1]) != PREFIX_LEN or not parts[2]:
+        return None
+    return parts[1], parts[2]
+
+
+def resolve(session: Session, pepper: str, plaintext: str, now: datetime) -> ApiTokenRow | None:
+    parsed = parse(plaintext)
+    if parsed is None:
+        return None
+    prefix, secret = parsed
+    want = _digest(secret, pepper)
+    for row in session.scalars(select(ApiTokenRow).where(ApiTokenRow.prefix == prefix)):
+        if not hmac.compare_digest(row.secret_hash, want):
+            continue
+        if row.revoked_at is not None or (row.expires_at is not None and row.expires_at <= now):
+            return None
+        if row.last_used_at is None or (now - row.last_used_at).total_seconds() > 60:
+            row.last_used_at = now
+        return row
+    return None
+
+
+def revoke(session: Session, token_id: int, now: datetime) -> bool:
+    row = session.get(ApiTokenRow, token_id)
+    if row is None or row.revoked_at is not None:
+        return False
+    row.revoked_at = now
+    session.flush()
+    return True

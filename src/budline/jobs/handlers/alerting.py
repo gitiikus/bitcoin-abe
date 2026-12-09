@@ -4,7 +4,9 @@ from dataclasses import asdict
 
 from budline.alerts import AlertKind, due_escalations, frost_signals, reconcile, station_signals
 from budline.alerts.channels import Transport
+from budline.alerts.messages import Formatter
 from budline.alerts.sender import SendPolicy, send_due
+from budline.config import get_settings
 from budline.evaluation import evaluate_farm
 from budline.jobs.handlers.common import SEND_DELIVERIES, changes, farm_of, wants_send
 from budline.jobs.worker import JobContext
@@ -20,7 +22,8 @@ def run_evaluate_farm(ctx: JobContext) -> dict:
     farm = farm_of(ctx)
     results = evaluate_farm(ctx.session, farm.id, ctx.now)
     assessments = [a for a, _ in results]
-    outcomes = reconcile(ctx.session, farm.id, frost_signals(assessments), ctx.now, kinds=[AlertKind.FROST])
+    fmt = Formatter(get_settings().display_units)
+    outcomes = reconcile(ctx.session, farm.id, frost_signals(assessments, fmt), ctx.now, kinds=[AlertKind.FROST])
     _kick_sender(ctx, outcomes)
     return {
         "blocks": len(results),

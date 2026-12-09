@@ -1,4 +1,5 @@
 from budline.db.models.alerts import AlertRow, ContactRow, DeliveryRow
+from budline.db.models.auth import ApiTokenRow, MembershipRow, UserRow
 from budline.db.models.base import Base, UtcDateTime, utcnow
 from budline.db.models.farm import (
     BlockRow,
@@ -14,6 +15,7 @@ from budline.db.models.observations import AssessmentRow, QcIssueRow, ReadingRow
 
 __all__ = [
     "AlertRow",
+    "ApiTokenRow",
     "AssessmentRow",
     "Base",
     "BlockRow",
@@ -24,11 +26,13 @@ __all__ = [
     "EquipmentRunRow",
     "FarmRow",
     "JobRow",
+    "MembershipRow",
     "QcIssueRow",
     "ReadingRow",
     "ScheduleStateRow",
     "StageObservationRow",
     "StationRow",
+    "UserRow",
     "UtcDateTime",
     "utcnow",
 ]

@@ -51,6 +51,26 @@ class QcConfig:
         return self
 
 
+@dataclass(frozen=True, slots=True)
+class QcResult:
+    reading: Reading
+    issues: tuple[QcIssue, ...] = ()
+
+    @property
+    def rejected(self) -> bool:
+        return self.reading.rejected
+
+    def codes(self) -> list[tuple[str, str]]:
+        return [(i.field, i.code) for i in self.issues]
+
+    def has(self, code: str, field: str | None = None) -> bool:
+        return any(i.code == code and (field is None or i.field == field) for i in self.issues)
+
+    @property
+    def duplicate(self) -> bool:
+        return self.has("duplicate")
+
+
 @dataclass
 class _Screen:
     reading: Reading
@@ -98,12 +118,12 @@ class QualityControl:
         self.config = config or QcConfig()
         self._history: dict[str, _History] = {}
 
-    def check(self, reading: Reading, now: datetime) -> tuple[Reading, list[QcIssue]]:
+    def check(self, reading: Reading, now: datetime) -> QcResult:
         hist = self._history.setdefault(reading.station_id, _History())
         screen = _Screen(reading)
 
         if not self._screen_timestamp(screen, hist, now):
-            return reading.with_flags(ReadingFlag.REJECTED), screen.issues
+            return QcResult(reading.with_flags(ReadingFlag.REJECTED), tuple(screen.issues))
         self._screen_fields(screen, hist)
         self._screen_cross(screen)
 
@@ -112,7 +132,7 @@ class QualityControl:
             hist.seen.append(reading.observed_at)
         else:
             hist.absorb(cleaned)
-        return cleaned, screen.issues
+        return QcResult(cleaned, tuple(screen.issues))
 
     def prime(self, recent: Iterable[Reading]) -> int:
         """Load already-accepted readings as history without screening them again.
@@ -171,7 +191,7 @@ class QualityControl:
         if r.battery_v is not None and r.battery_v < self.config.low_battery_v:
             screen.flag("battery_v", "low_battery", Severity.WARN, f"{r.battery_v:.2f} V")
 
-    def run(self, readings: Iterable[Reading], now: datetime) -> Iterator[tuple[Reading, list[QcIssue]]]:
+    def run(self, readings: Iterable[Reading], now: datetime) -> Iterator[QcResult]:
         for r in sorted(readings, key=lambda x: (x.station_id, x.observed_at)):
             yield self.check(r, now)
 

@@ -18,7 +18,7 @@ from budline.alerts import (
 from budline.db.models import AlertRow, ContactRow, DeliveryRow, FarmRow
 from budline.engine import EvaluationContext, RiskLevel, StageState, evaluate_block
 from budline.stations.health import HealthStatus, StationHealth
-from tests.factories import make_block, trailing_series
+from tests.factories import FROST_NIGHT, make_block, trailing_series
 
 T0 = datetime(2025, 4, 13, 9, 0, tzinfo=UTC)
 POLICY = AlertPolicy(resolve_after=timedelta(minutes=30), escalate_after=timedelta(minutes=10))
@@ -154,7 +154,7 @@ def test_frost_signal_text():
     a = evaluate_block(
         make_block(sprinkler_zones=()), StageState("full_bloom"), stations, EvaluationContext(T0 + timedelta(hours=2))
     )
-    s = frost_signal(a, "full bloom")
+    s = frost_signal(a, stage_label="full bloom")
     assert s.subject == "block:b7"
     assert s.kind is AlertKind.FROST
     assert "T10 -2.2C at full bloom" in s.summary
@@ -172,3 +172,16 @@ def test_station_signals():
     assert out["station:a"].level is RiskLevel.WARNING
     assert "silent 240 min" in out["station:a"].summary
     assert "battery 11.2V" in out["station:c"].summary
+
+
+def test_fahrenheit_messages():
+    from budline.alerts.messages import Formatter, alert_text
+
+    stations = {"st-a": trailing_series("st-a", [0.5, -1.9], upper_delta=2.5, rh=85)}
+    a = evaluate_block(make_block(), StageState("full_bloom"), stations, EvaluationContext(FROST_NIGHT))
+    s = frost_signal(a, Formatter("F"))
+    assert "canopy 29F" in s.summary
+    assert "T10 28F" in s.summary
+    assert Formatter("F").delta(1.0) == "+2F"
+    assert Formatter().delta(-0.25) == "-0.2C"
+    assert alert_text(5, "block:b7", 4, "x").startswith("DAMAGE LIKELY block:b7")

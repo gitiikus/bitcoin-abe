@@ -75,17 +75,17 @@ def ingest_readings(
     qc.prime(repo.readings_between(session, station, earliest - PRIME_WINDOW, earliest))
 
     newest: datetime | None = None
-    for cleaned, issues in qc.run(fresh, now):
-        for issue in issues:
-            if issue.code == "duplicate":
-                report.duplicates += 1
-                continue
+    for res in qc.run(fresh, now):
+        if res.duplicate:
+            report.duplicates += 1
+            continue
+        for issue in res.issues:
             report.issues.append(issue)
             session.add(repo.issue_row(issue, station.id))
-        if cleaned.rejected:
-            if not any(i.code == "duplicate" for i in issues):
-                report.rejected += 1
+        if res.rejected:
+            report.rejected += 1
             continue
+        cleaned = res.reading
         if cleaned.partial:
             report.partial += 1
         session.add(repo.to_row(cleaned, station.id, source))
