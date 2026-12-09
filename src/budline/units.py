@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
 from enum import StrEnum
 
 
@@ -116,37 +114,3 @@ def gpm_per_acre_to_mm_per_hour(gpm_per_acre: float) -> float:
 
 def mm_per_hour_to_gpm_per_acre(mm_per_hour: float) -> float:
     return mm_per_hour / gpm_per_acre_to_mm_per_hour(1.0)
-
-
-@dataclass(frozen=True, slots=True)
-class Temperature:
-    celsius: float
-
-    @classmethod
-    def of(cls, value: float, unit: TempUnit | str = TempUnit.C) -> Temperature:
-        if math.isnan(value):
-            raise ValueError("temperature is NaN")
-        return cls(to_celsius(value, unit))
-
-    @property
-    def fahrenheit(self) -> float:
-        return c_to_f(self.celsius)
-
-    def as_unit(self, unit: TempUnit | str) -> float:
-        return from_celsius(self.celsius, unit)
-
-    def __lt__(self, other: Temperature) -> bool:
-        return self.celsius < other.celsius
-
-    def __le__(self, other: Temperature) -> bool:
-        return self.celsius <= other.celsius
-
-    def __sub__(self, other: Temperature) -> float:
-        return self.celsius - other.celsius
-
-    def shifted(self, delta_c: float) -> Temperature:
-        return Temperature(self.celsius + delta_c)
-
-    def format(self, unit: TempUnit | str = TempUnit.C, digits: int = 1) -> str:
-        unit = TempUnit(unit)
-        return f"{self.as_unit(unit):.{digits}f}°{unit.value}"

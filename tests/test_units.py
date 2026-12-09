@@ -1,9 +1,7 @@
-import math
-
 import pytest
 
 from budline import units
-from budline.units import PressureUnit, SpeedUnit, Temperature, TempUnit
+from budline.units import PressureUnit, SpeedUnit, TempUnit
 
 
 @pytest.mark.parametrize(
@@ -65,18 +63,3 @@ def test_area_and_length():
     assert units.acres_to_hectares(10) == pytest.approx(4.0469, abs=1e-4)
     assert units.feet_to_m(33) == pytest.approx(10.0584)
     assert units.inches_to_mm(units.mm_to_inches(17.0)) == pytest.approx(17.0)
-
-
-def test_temperature_value_object():
-    t = Temperature.of(28, "F")
-    assert t.celsius == pytest.approx(-2.2222, abs=1e-3)
-    assert t.fahrenheit == pytest.approx(28)
-    assert t.format("F") == "28.0°F"
-    assert t.shifted(1.0).celsius == pytest.approx(t.celsius + 1.0)
-    assert Temperature(-3) < t
-    assert Temperature(1) - Temperature(-1) == pytest.approx(2)
-
-
-def test_temperature_rejects_nan():
-    with pytest.raises(ValueError):
-        Temperature.of(math.nan)

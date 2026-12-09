@@ -5,17 +5,9 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from budline import psychro
+from budline.stations.fields import MEASURED_FIELDS
 
-MEASURED_FIELDS = (
-    "air_temp_c",
-    "rh_pct",
-    "dew_point_c",
-    "wind_speed_mps",
-    "wind_dir_deg",
-    "upper_temp_c",
-    "leaf_wetness",
-    "battery_v",
-)
+__all__ = ["MEASURED_FIELDS", "Reading"]
 
 
 @dataclass(frozen=True, slots=True)

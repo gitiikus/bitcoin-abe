@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from budline.stations import QcConfig, QualityControl, Reading, Severity
-from budline.stations.qc import Limits
 
 T0 = datetime(2025, 4, 12, 3, 0, tzinfo=UTC)
 NOW = T0 + timedelta(hours=2)
@@ -124,9 +123,7 @@ def test_spike_baseline_survives_partial_reading():
 
 
 def test_stuck_sensor_warns():
-    cfg = QcConfig()
-    cfg.limits["air_temp_c"] = Limits(-40, 50, max_step=6, stuck_after=3)
-    qc = QualityControl(cfg)
+    qc = QualityControl(QcConfig().tune("air_temp_c", stuck_after=3))
     found = []
     for i in range(4):
         _, issues = qc.check(r(i * 5, air_temp_c=2.0), NOW)
@@ -167,3 +164,15 @@ def test_run_sorts_input_and_reset():
     _, issues = qc.check(r(0, air_temp_c=1.0), NOW)
     assert issues == []
     qc.reset()
+
+
+def test_tune_unknown_field():
+    with pytest.raises(KeyError):
+        QcConfig().tune("soil_temp_c", lo=0)
+
+
+def test_tune_does_not_touch_shared_registry():
+    from budline.stations.fields import FIELDS
+
+    QcConfig().tune("air_temp_c", hi=10)
+    assert FIELDS["air_temp_c"].hi == 50.0

@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from budline.stations.readings import MEASURED_FIELDS, Reading
+from budline.stations.fields import FIELDS, MEASURED_FIELDS, FieldSpec
+from budline.stations.readings import Reading
 
 
 class Severity(StrEnum):
@@ -24,32 +25,18 @@ class QcIssue:
     detail: str = ""
 
 
-@dataclass(frozen=True, slots=True)
-class Limits:
-    lo: float
-    hi: float
-    max_step: float | None = None
-    stuck_after: int | None = None
-
-
-DEFAULT_LIMITS: dict[str, Limits] = {
-    "air_temp_c": Limits(-40.0, 50.0, max_step=6.0, stuck_after=12),
-    "upper_temp_c": Limits(-40.0, 50.0, max_step=6.0, stuck_after=12),
-    "rh_pct": Limits(0.0, 103.0, max_step=40.0, stuck_after=36),
-    "dew_point_c": Limits(-60.0, 35.0, max_step=8.0),
-    "wind_speed_mps": Limits(0.0, 60.0, max_step=25.0),
-    "wind_dir_deg": Limits(0.0, 360.0),
-    "leaf_wetness": Limits(0.0, 100.0),
-    "battery_v": Limits(9.0, 16.5),
-}
-
-
 @dataclass
 class QcConfig:
-    limits: dict[str, Limits] = field(default_factory=lambda: dict(DEFAULT_LIMITS))
+    fields: dict[str, FieldSpec] = field(default_factory=lambda: dict(FIELDS))
     max_future_skew: timedelta = timedelta(minutes=10)
     step_window: timedelta = timedelta(minutes=20)
     low_battery_v: float = 11.6
+
+    def tune(self, name: str, **changes) -> QcConfig:
+        if name not in self.fields:
+            raise KeyError(f"unknown field {name!r}")
+        self.fields[name] = self.fields[name].tuned(**changes)
+        return self
 
 
 @dataclass
@@ -85,19 +72,19 @@ class QualityControl:
         drop: set[str] = set()
         for name in MEASURED_FIELDS:
             value = getattr(reading, name)
-            lim = self.config.limits.get(name)
-            if value is None or lim is None:
+            spec = self.config.fields.get(name)
+            if value is None or spec is None:
                 continue
-            if not lim.lo <= value <= lim.hi:
-                issue(name, "out_of_range", Severity.REJECT, f"{value} not in [{lim.lo}, {lim.hi}]")
+            if not spec.lo <= value <= spec.hi:
+                issue(name, "out_of_range", Severity.REJECT, f"{value} not in [{spec.lo}, {spec.hi}]")
                 drop.add(name)
                 continue
-            if lim.max_step is not None and self._spiked(hist.last, reading, name, lim.max_step):
+            if spec.max_step is not None and self._spiked(hist.last, reading, name, spec.max_step):
                 issue(name, "spike", Severity.REJECT, f"jump to {value}")
                 drop.add(name)
                 continue
-            if lim.stuck_after is not None and self._stuck(hist, name, value, lim.stuck_after):
-                issue(name, "stuck", Severity.WARN, f"{value} repeated {lim.stuck_after}+ times")
+            if spec.stuck_after is not None and self._stuck(hist, name, value, spec.stuck_after):
+                issue(name, "stuck", Severity.WARN, f"{value} repeated {spec.stuck_after}+ times")
 
         if (
             reading.air_temp_c is not None
