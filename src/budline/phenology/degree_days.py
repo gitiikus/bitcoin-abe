@@ -23,31 +23,23 @@ def simple_average(tmin: float, tmax: float, base: float, upper: float | None = 
     return max(0.0, (hi + lo) / 2.0 - base)
 
 
-def single_sine(tmin: float, tmax: float, base: float, upper: float | None = None) -> float:
-    """Baskerville-Emin single sine, with optional horizontal upper cutoff."""
-    if tmax <= base:
+def _area_above(tmin: float, tmax: float, threshold: float) -> float:
+    if tmax <= threshold:
         return 0.0
     mean = (tmax + tmin) / 2.0
-    amp = (tmax - tmin) / 2.0
-    if amp == 0:
-        dd = mean - base
-    elif tmin >= base:
-        dd = mean - base
-    else:
-        theta = math.asin(max(-1.0, min(1.0, (base - mean) / amp)))
-        dd = ((mean - base) * (math.pi / 2 - theta) + amp * math.cos(theta)) / math.pi
-    if upper is not None and tmax > upper:
-        dd -= _sine_excess(tmin, tmax, upper)
-    return max(0.0, dd)
-
-
-def _sine_excess(tmin: float, tmax: float, threshold: float) -> float:
-    mean = (tmax + tmin) / 2.0
-    amp = (tmax - tmin) / 2.0
     if tmin >= threshold:
         return mean - threshold
+    amp = (tmax - tmin) / 2.0
     theta = math.asin(max(-1.0, min(1.0, (threshold - mean) / amp)))
     return ((mean - threshold) * (math.pi / 2 - theta) + amp * math.cos(theta)) / math.pi
+
+
+def single_sine(tmin: float, tmax: float, base: float, upper: float | None = None) -> float:
+    """Baskerville-Emin single sine, with optional horizontal upper cutoff."""
+    dd = _area_above(tmin, tmax, base)
+    if upper is not None:
+        dd -= _area_above(tmin, tmax, upper)
+    return max(0.0, dd)
 
 
 METHODS = {
