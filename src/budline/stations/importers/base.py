@@ -87,13 +87,27 @@ def sniff_rows(text: str) -> Iterator[list[str]]:
 
 
 def localise(naive: datetime, tz: ZoneInfo, fold_hint: int = 0) -> datetime:
-    """Attach a zone to a logger wall-clock time.
-
-    Loggers keep local standard or daylight time without saying which, so the
-    autumn repeat hour is ambiguous. fold_hint picks the side; importers pass 1
-    once they have seen the clock jump backwards.
-    """
     return naive.replace(tzinfo=tz, fold=fold_hint)
+
+
+class WallClock:
+    """Turns logger wall-clock times into aware datetimes.
+
+    Loggers keep local time without saying whether it is standard or daylight,
+    so the repeated autumn hour is ambiguous. Once the clock is seen stepping
+    backwards, later stamps are read as the second pass through that hour.
+    """
+
+    def __init__(self, tz: ZoneInfo) -> None:
+        self.tz = tz
+        self._last: datetime | None = None
+        self._fold = 0
+
+    def stamp(self, naive: datetime) -> datetime:
+        if self._last is not None and naive < self._last:
+            self._fold = 1
+        self._last = naive
+        return localise(naive, self.tz, self._fold)
 
 
 def bind_columns(header: Iterable[str], bindings: Iterable[ColumnBinding]) -> dict[int, ColumnBinding]:

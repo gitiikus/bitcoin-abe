@@ -40,6 +40,29 @@ class QcConfig:
 
 
 @dataclass
+class _Screen:
+    reading: Reading
+    issues: list[QcIssue] = field(default_factory=list)
+    dropped: set[str] = field(default_factory=set)
+
+    def flag(self, fld: str, code: str, severity: Severity, detail: str = "") -> None:
+        r = self.reading
+        self.issues.append(QcIssue(r.station_id, r.observed_at, fld, code, severity, detail))
+
+    def drop(self, fld: str, code: str, detail: str = "") -> None:
+        self.flag(fld, code, Severity.REJECT, detail)
+        self.dropped.add(fld)
+
+    def cleaned(self) -> Reading:
+        out = self.reading
+        if self.dropped:
+            out = out.without(*self.dropped).with_flags("partial")
+        if not out.has_any_measurement():
+            out = out.with_flags("rejected")
+        return out
+
+
+@dataclass
 class _History:
     last: Reading | None = None
     runs: dict[str, tuple[float, int]] = field(default_factory=dict)
@@ -55,59 +78,56 @@ class QualityControl:
 
     def check(self, reading: Reading, now: datetime) -> tuple[Reading, list[QcIssue]]:
         hist = self._history.setdefault(reading.station_id, _History())
-        issues: list[QcIssue] = []
+        screen = _Screen(reading)
 
-        def issue(fld: str, code: str, sev: Severity, detail: str = "") -> None:
-            issues.append(QcIssue(reading.station_id, reading.observed_at, fld, code, sev, detail))
+        if not self._screen_timestamp(screen, hist, now):
+            return reading.with_flags("rejected"), screen.issues
+        self._screen_fields(screen, hist)
+        self._screen_cross(screen)
 
-        if reading.observed_at > now + self.config.max_future_skew:
-            issue("observed_at", "future_timestamp", Severity.REJECT, reading.observed_at.isoformat())
-            return reading.with_flags("rejected"), issues
-        if reading.observed_at in hist.seen:
-            issue("observed_at", "duplicate", Severity.REJECT)
-            return reading.with_flags("rejected"), issues
-        if hist.last is not None and reading.observed_at < hist.last.observed_at:
-            issue("observed_at", "out_of_order", Severity.WARN, hist.last.observed_at.isoformat())
+        cleaned = screen.cleaned()
+        hist.seen.append(reading.observed_at)
+        if "rejected" not in cleaned.flags:
+            hist.last = cleaned if hist.last is None else _merge(hist.last, cleaned)
+        return cleaned, screen.issues
 
-        drop: set[str] = set()
+    def _screen_timestamp(self, screen: _Screen, hist: _History, now: datetime) -> bool:
+        at = screen.reading.observed_at
+        if at > now + self.config.max_future_skew:
+            screen.flag("observed_at", "future_timestamp", Severity.REJECT, at.isoformat())
+            return False
+        if at in hist.seen:
+            screen.flag("observed_at", "duplicate", Severity.REJECT)
+            return False
+        if hist.last is not None and at < hist.last.observed_at:
+            screen.flag("observed_at", "out_of_order", Severity.WARN, hist.last.observed_at.isoformat())
+        return True
+
+    def _screen_fields(self, screen: _Screen, hist: _History) -> None:
+        reading = screen.reading
         for name in MEASURED_FIELDS:
             value = getattr(reading, name)
             spec = self.config.fields.get(name)
             if value is None or spec is None:
                 continue
             if not spec.lo <= value <= spec.hi:
-                issue(name, "out_of_range", Severity.REJECT, f"{value} not in [{spec.lo}, {spec.hi}]")
-                drop.add(name)
-                continue
-            if spec.max_step is not None and self._spiked(hist.last, reading, name, spec.max_step):
-                issue(name, "spike", Severity.REJECT, f"jump to {value}")
-                drop.add(name)
-                continue
-            if spec.stuck_after is not None and self._stuck(hist, name, value, spec.stuck_after):
-                issue(name, "stuck", Severity.WARN, f"{value} repeated {spec.stuck_after}+ times")
+                screen.drop(name, "out_of_range", f"{value} not in [{spec.lo}, {spec.hi}]")
+            elif spec.max_step is not None and self._spiked(hist.last, reading, name, spec.max_step):
+                screen.drop(name, "spike", f"jump to {value}")
+            elif spec.stuck_after is not None and self._stuck(hist, name, value, spec.stuck_after):
+                screen.flag(name, "stuck", Severity.WARN, f"{value} repeated {spec.stuck_after}+ times")
 
+    def _screen_cross(self, screen: _Screen) -> None:
+        r = screen.reading
         if (
-            reading.air_temp_c is not None
-            and reading.dew_point_c is not None
-            and "air_temp_c" not in drop
-            and reading.dew_point_c > reading.air_temp_c + 0.5
+            r.air_temp_c is not None
+            and r.dew_point_c is not None
+            and "air_temp_c" not in screen.dropped
+            and r.dew_point_c > r.air_temp_c + 0.5
         ):
-            issue("dew_point_c", "above_air_temp", Severity.REJECT)
-            drop.add("dew_point_c")
-
-        if reading.battery_v is not None and reading.battery_v < self.config.low_battery_v:
-            issue("battery_v", "low_battery", Severity.WARN, f"{reading.battery_v:.2f} V")
-
-        cleaned = reading.without(*drop) if drop else reading
-        if drop:
-            cleaned = cleaned.with_flags("partial")
-        if not cleaned.has_any_measurement():
-            cleaned = cleaned.with_flags("rejected")
-
-        hist.seen.append(reading.observed_at)
-        if "rejected" not in cleaned.flags:
-            hist.last = cleaned if hist.last is None else _merge(hist.last, cleaned)
-        return cleaned, issues
+            screen.drop("dew_point_c", "above_air_temp")
+        if r.battery_v is not None and r.battery_v < self.config.low_battery_v:
+            screen.flag("battery_v", "low_battery", Severity.WARN, f"{r.battery_v:.2f} V")
 
     def run(self, readings: Iterable[Reading], now: datetime) -> Iterator[tuple[Reading, list[QcIssue]]]:
         for r in sorted(readings, key=lambda x: (x.station_id, x.observed_at)):

@@ -2,7 +2,16 @@ import math
 
 import pytest
 
-from budline.numeric import NoBracket, bisect, clamp, expand_bracket, least_squares, linear_interp
+from budline.numeric import (
+    NoBracket,
+    bisect,
+    clamp,
+    expand_bracket,
+    least_squares,
+    linear_interp,
+    multiple_regression,
+    solve_linear,
+)
 
 
 def test_bisect_sqrt2():
@@ -48,15 +57,46 @@ def test_linear_interp_bad_input():
 
 
 def test_least_squares_exact_line():
-    slope, intercept, r2 = least_squares([0, 1, 2, 3], [1, 3, 5, 7])
-    assert slope == pytest.approx(2)
-    assert intercept == pytest.approx(1)
-    assert r2 == pytest.approx(1)
+    fit = least_squares([0, 1, 2, 3], [1, 3, 5, 7])
+    assert fit.slope == pytest.approx(2)
+    assert fit.intercept == pytest.approx(1)
+    assert fit.r2 == pytest.approx(1)
+    assert fit.residual_sd == pytest.approx(0, abs=1e-9)
+    assert fit.predict(10) == pytest.approx(21)
 
 
 def test_least_squares_noisy():
-    _, _, r2 = least_squares([0, 1, 2, 3, 4], [0, 1.2, 1.8, 3.3, 3.9])
-    assert 0.95 < r2 < 1
+    fit = least_squares([0, 1, 2, 3, 4], [0, 1.2, 1.8, 3.3, 3.9])
+    assert 0.95 < fit.r2 < 1
+    assert fit.n == 5
+    assert fit.residual_sd > 0
+
+
+def test_solve_linear():
+    assert solve_linear([[2, 1], [1, 3]], [3, 5]) == pytest.approx([0.8, 1.4])
+    assert solve_linear([[0, 1], [1, 0]], [2, 3]) == pytest.approx([3, 2])
+
+
+def test_solve_linear_singular():
+    with pytest.raises(ValueError):
+        solve_linear([[1, 2], [2, 4]], [1, 2])
+    with pytest.raises(ValueError):
+        solve_linear([[1, 2]], [1])
+
+
+def test_multiple_regression_recovers_plane():
+    rows = [(x, z) for x in range(4) for z in range(3)]
+    ys = [1.5 + 0.5 * x - 2.0 * z for x, z in rows]
+    coef, sd = multiple_regression(rows, ys)
+    assert coef == pytest.approx([1.5, 0.5, -2.0])
+    assert sd == pytest.approx(0, abs=1e-9)
+
+
+def test_multiple_regression_needs_enough_rows():
+    with pytest.raises(ValueError):
+        multiple_regression([(1, 2), (2, 3)], [1, 2])
+    with pytest.raises(ValueError):
+        multiple_regression([(1, 2)], [1, 2])
 
 
 def test_least_squares_degenerate():

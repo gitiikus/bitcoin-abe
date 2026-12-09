@@ -10,9 +10,9 @@ from budline.stations.importers.base import (
     ColumnBinding,
     ImportResult,
     RowError,
+    WallClock,
     bind_columns,
     collect_values,
-    localise,
     sniff_rows,
 )
 from budline.stations.readings import Reading
@@ -67,8 +67,7 @@ class Toa5Importer:
         positions = bind_columns(header, bindings)
 
         last_record: int | None = None
-        last_naive: datetime | None = None
-        fold = 0
+        clock = WallClock(self.tz)
         for offset, row in enumerate(rows[4:], start=5):
             if not row or all(not c.strip() for c in row):
                 result.skipped += 1
@@ -85,11 +84,8 @@ class Toa5Importer:
                 if rec is not None and last_record is not None and rec < last_record:
                     result.meta["record_reset_line"] = str(offset)
                 last_record = int(rec) if rec is not None else last_record
-            if last_naive is not None and naive < last_naive:
-                fold = 1
-            last_naive = naive
             values = collect_values(row, positions)
-            result.readings.append(Reading(station_id, localise(naive, self.tz, fold), **values))
+            result.readings.append(Reading(station_id, clock.stamp(naive), **values))
         return result
 
     def _bindings(self, header: Sequence[str], unit_row: Sequence[str], result: ImportResult) -> list[ColumnBinding]:

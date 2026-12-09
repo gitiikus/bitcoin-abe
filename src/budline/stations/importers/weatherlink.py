@@ -5,9 +5,15 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from budline import units
-from budline.stations.fields import compass_to_degrees, parse_number
-from budline.stations.importers.base import ImportResult, RowError, localise
+from budline.stations.fields import FIELDS, Quantity, compass_to_degrees, parse_number
+from budline.stations.importers.base import (
+    ColumnBinding,
+    ImportResult,
+    RowError,
+    WallClock,
+    bind_columns,
+    collect_values,
+)
 from budline.stations.readings import Reading
 
 _TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})\s*([ap])m?$", re.IGNORECASE)
@@ -27,9 +33,15 @@ class WeatherLinkImporter:
         "Out Hum": "rh_pct",
         "Dew Pt.": "dew_point_c",
         "Wind Speed": "wind_speed_mps",
-        "Wind Dir": "wind_dir_deg",
         "Leaf Wet 1": "leaf_wetness",
     }
+
+    def bindings(self) -> list[ColumnBinding]:
+        unit_for = {Quantity.TEMPERATURE: self.temp_unit, Quantity.SPEED: self.speed_unit}
+        return [
+            ColumnBinding(col, target, unit_for.get(FIELDS[target].quantity))
+            for col, target in self.COLUMN_MAP.items()
+        ]
 
     def parse(self, text: str, station_id: str) -> ImportResult:
         result = ImportResult(source=self.name)
@@ -47,10 +59,9 @@ class WeatherLinkImporter:
         except ValueError:
             result.errors.append(RowError(1, "missing Date or Time column"))
             return result
-        index = {name: i for i, name in enumerate(header)}
-
-        last: datetime | None = None
-        fold = 0
+        positions = bind_columns(header, self.bindings())
+        dir_idx = header.index("Wind Dir") if "Wind Dir" in header else None
+        clock = WallClock(self.tz)
         for lineno, line in enumerate(lines[2:], start=3):
             if not line.strip():
                 result.skipped += 1
@@ -63,36 +74,15 @@ class WeatherLinkImporter:
             if naive is None:
                 result.errors.append(RowError(lineno, f"bad date/time {cells[date_idx]} {cells[time_idx]}"))
                 continue
-            if last is not None and naive < last:
-                fold = 1
-            last = naive
-            values = self._values(cells, index)
-            result.readings.append(Reading(station_id, localise(naive, self.tz, fold), **values))
+            values = collect_values(cells, positions)
+            if dir_idx is not None:
+                direction = compass_to_degrees(cells[dir_idx])
+                if direction is None:
+                    direction = parse_number(cells[dir_idx])
+                if direction is not None:
+                    values["wind_dir_deg"] = direction
+            result.readings.append(Reading(station_id, clock.stamp(naive), **values))
         return result
-
-    def _values(self, cells: list[str], index: dict[str, int]) -> dict[str, float]:
-        out: dict[str, float] = {}
-        for column, target in self.COLUMN_MAP.items():
-            idx = index.get(column)
-            if idx is None:
-                continue
-            raw = cells[idx]
-            if target == "wind_dir_deg":
-                deg = compass_to_degrees(raw)
-                if deg is None:
-                    deg = parse_number(raw)
-                if deg is not None:
-                    out[target] = deg
-                continue
-            num = parse_number(raw)
-            if num is None:
-                continue
-            if target in ("air_temp_c", "dew_point_c"):
-                num = units.to_celsius(num, self.temp_unit)
-            elif target == "wind_speed_mps":
-                num = units.speed_to_mps(num, self.speed_unit)
-            out[target] = num
-        return out
 
 
 def _stack(top: list[str], bottom: list[str]) -> list[str]:
