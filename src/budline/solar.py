@@ -106,9 +106,6 @@ class Night:
     def contains(self, moment: datetime) -> bool:
         return self.sunset <= moment <= self.sunrise
 
-    def hours_since_sunset(self, moment: datetime) -> float:
-        return (moment - self.sunset).total_seconds() / 3600.0
-
 
 def frost_night(evening: date, lat: float, lon: float) -> Night:
     tonight = sun_times(evening, lat, lon)

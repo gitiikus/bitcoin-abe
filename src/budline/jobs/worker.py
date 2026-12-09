@@ -155,9 +155,11 @@ class Worker:
 
         Handlers that chew through big logger files call this between chunks.
         Returns False if the lease could not be renewed, in which case the job
-        may already have been handed to someone else.
+        may already have been handed to someone else. SQLite allows one writer,
+        so a second connection would just wait on our own transaction; there
+        the call does nothing.
         """
-        if self.db.single_connection:
+        if not self.db.separate_writers:
             return True
         try:
             with self.db.transaction() as s:

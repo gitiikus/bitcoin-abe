@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 
-from budline.equipment import PowerSource, Verdict, WindMachine, WindRules
+from budline.equipment import Verdict, WindMachine, WindRules
 from budline.equipment import wind_machine as wm
 from tests.factories import DAWN, FROST_NIGHT, FULL_BLOOM_T10, conditions
 
@@ -37,15 +37,6 @@ def test_gain_falls_with_distance(machine):
     assert near == pytest.approx(1.2)
     assert edge / near == pytest.approx(0.334, abs=0.01)
     assert machine.gain_at(-1.0, 10) == 0.0
-
-
-def test_run_cost():
-    diesel = WindMachine("d", fuel_l_per_h=30)
-    assert diesel.run_cost(4, fuel_price=1.25) == pytest.approx(150)
-    electric = WindMachine("e", power=PowerSource.ELECTRIC, electric_kw=82)
-    assert electric.run_cost(2, kwh_price=0.11) == pytest.approx(18.04)
-    with pytest.raises(ValueError):
-        diesel.run_cost(-1)
 
 
 def test_stays_off_when_warm(machine):

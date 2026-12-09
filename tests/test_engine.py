@@ -122,7 +122,7 @@ def test_evaluate_block_calm_night_starts_equipment():
     assert a.decisions["wm1"].verdict is Verdict.START
     assert a.decisions["z1"].verdict is Verdict.START
     assert sorted(a.to_start()) == ["wm1", "z1"]
-    assert a.to_stop() == []
+    assert a.with_verdict(Verdict.STOP) == []
     assert 0 < a.kill_fraction_now < 0.1
 
 

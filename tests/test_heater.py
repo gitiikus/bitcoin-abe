@@ -3,7 +3,7 @@ from datetime import timedelta
 import pytest
 
 from budline.equipment import Verdict
-from budline.equipment.heater import HeaterKind, HeaterRules, HeaterSet, decide, fuel_needed
+from budline.equipment.heater import HeaterKind, HeaterRules, HeaterSet, decide
 from tests.factories import DAWN, FROST_NIGHT, FULL_BLOOM_T10, conditions
 
 NOW = FROST_NIGHT
@@ -77,9 +77,3 @@ def test_put_out_after_sunrise_only():
 def test_custom_rules():
     d = decide(stacks(), cond(CRIT + 1.0), None, HeaterRules(light_margin_c=1.2))
     assert d.verdict is Verdict.START
-
-
-def test_fuel_needed():
-    assert fuel_needed(stacks(), NOW, NOW + timedelta(hours=5)) == pytest.approx(520)
-    with pytest.raises(ValueError):
-        fuel_needed(stacks(), NOW, NOW)

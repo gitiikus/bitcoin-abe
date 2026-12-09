@@ -41,13 +41,6 @@ class WindMachine:
         peak = inversion_c * self.efficiency
         return peak * math.exp(-distance_m / (self.coverage_radius_m * 0.91))
 
-    def run_cost(self, hours: float, fuel_price: float = 0.0, kwh_price: float = 0.0) -> float:
-        if hours < 0:
-            raise ValueError("negative hours")
-        if self.power is PowerSource.ELECTRIC:
-            return hours * self.electric_kw * kwh_price
-        return hours * self.fuel_l_per_h * fuel_price
-
 
 @dataclass(frozen=True, slots=True)
 class WindRules:

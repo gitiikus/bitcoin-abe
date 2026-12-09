@@ -62,7 +62,6 @@ def test_frost_night_spans_midnight():
     assert 10 < night.hours < 11
     assert night.contains(night.sunset + timedelta(hours=3))
     assert not night.contains(night.sunrise + timedelta(minutes=1))
-    assert night.hours_since_sunset(night.sunset + timedelta(minutes=90)) == 1.5
 
 
 def test_frost_night_polar_raises():

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import Enum
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+
+from budline.engine import RiskLevel
 
 
 class FarmOut(BaseModel):
@@ -15,7 +18,13 @@ class FarmOut(BaseModel):
     lon: float
 
 
+def _level_label(v):
+    return RiskLevel(v).label if isinstance(v, int) else v
+
+
 class LatestAssessment(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     evaluated_at: datetime
     level: str
     canopy_temp_c: float | None
@@ -23,6 +32,19 @@ class LatestAssessment(BaseModel):
     projected_min_c: float | None
     stage: str | None = None
     decisions: dict[str, dict] = {}
+
+    _labels = field_validator("level", mode="before")(_level_label)
+
+    @classmethod
+    def from_row(cls, row) -> LatestAssessment:
+        payload = row.payload or {}
+        return cls.model_validate(
+            {
+                **{k: getattr(row, k) for k in ("evaluated_at", "level", "canopy_temp_c", "t10_c", "projected_min_c")},
+                "stage": payload.get("stage"),
+                "decisions": payload.get("decisions", {}),
+            }
+        )
 
 
 class BlockOut(BaseModel):
@@ -37,6 +59,8 @@ class BlockOut(BaseModel):
 
 
 class StationHealthOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     code: str
     status: str
     last_seen_at: datetime | None
@@ -44,6 +68,11 @@ class StationHealthOut(BaseModel):
     battery_v: float | None
     issues_24h: int
     rejects_24h: int
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _enum_value(cls, v):
+        return v.value if isinstance(v, Enum) else v
 
 
 class ReadingIn(BaseModel):
@@ -65,9 +94,14 @@ class ReadingBatch(BaseModel):
 
 
 class ReadingOut(ReadingIn):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", from_attributes=True)
 
     flags: list[str] = []
+
+    @field_validator("flags", mode="before")
+    @classmethod
+    def _sorted(cls, v):
+        return sorted(v)
 
 
 class IngestOut(BaseModel):
@@ -80,6 +114,8 @@ class IngestOut(BaseModel):
 
 
 class AlertOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     subject: str
     kind: str
@@ -91,6 +127,8 @@ class AlertOut(BaseModel):
     acknowledged_by: str | None
     resolved_at: datetime | None
     summary: str
+
+    _labels = field_validator("level", "peak_level", mode="before")(_level_label)
 
 
 class RunOut(BaseModel):

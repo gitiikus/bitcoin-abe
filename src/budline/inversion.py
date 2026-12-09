@@ -61,9 +61,6 @@ class Profile:
     def strength(self, canopy_m: float = 1.5, aloft_m: float = 10.0) -> float:
         return self.temp_at(aloft_m) - self.temp_at(canopy_m)
 
-    def warmest(self) -> SensorLevel:
-        return max(self.levels, key=lambda s: s.temp_c)
-
 
 def classify(strength_c: float) -> InversionClass:
     if strength_c <= 0.0:

@@ -86,9 +86,6 @@ class Assessment:
     def to_start(self) -> list[str]:
         return self.with_verdict(Verdict.START)
 
-    def to_stop(self) -> list[str]:
-        return self.with_verdict(Verdict.STOP)
-
 
 class _Weighted:
     def __init__(self) -> None:

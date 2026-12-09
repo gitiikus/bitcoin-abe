@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from statistics import median
@@ -105,7 +104,3 @@ def daily_extremes(
         if r.coverage >= min_coverage and r.tmin_c is not None and r.tmax_c is not None
     ]
 
-
-def missing_days(have: Iterable[DailyExtremes], first: date, last: date) -> int:
-    got = {d.day for d in have}
-    return sum(1 for i in range((last - first).days + 1) if first + timedelta(days=i) not in got)

@@ -31,6 +31,14 @@ class QcSettings(BaseModel):
     overrides: dict[str, dict[str, float]] = {}
 
 
+class PriceSettings(BaseModel):
+    diesel_per_l: float = Field(0.0, ge=0)
+    propane_per_kg: float = Field(0.0, ge=0)
+    kwh: float = Field(0.0, ge=0)
+    water_per_m3: float = Field(0.0, ge=0)
+    currency: str = "USD"
+
+
 class AlertSettings(BaseModel):
     sms_gateway_url: str | None = None
     sms_api_key: str | None = None
@@ -66,6 +74,7 @@ class Settings(BaseSettings):
     database: DatabaseSettings = DatabaseSettings()
     worker: WorkerSettings = WorkerSettings()
     qc: QcSettings = QcSettings()
+    prices: PriceSettings = PriceSettings()
     alerts: AlertSettings = AlertSettings()
 
     @field_validator("timezone")

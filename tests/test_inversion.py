@@ -40,10 +40,9 @@ def test_temp_at_extrapolates_from_nearest_pair():
         p.temp_at(0)
 
 
-def test_strength_and_warmest():
+def test_strength():
     p = Profile.from_pairs([(1.5, -1.0), (6, 2.4), (15, 1.9)])
     assert p.strength(1.5, 6) == pytest.approx(3.4)
-    assert p.warmest().height_m == 6
 
 
 @pytest.mark.parametrize(

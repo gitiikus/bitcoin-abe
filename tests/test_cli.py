@@ -125,3 +125,10 @@ def test_prod_config_problems_stop_the_cli(tmp_path):
     result = CliRunner().invoke(app, ["--config", str(cfg), "farm", "list"])
     assert result.exit_code == 3
     assert "secret_key" in result.output
+
+
+def test_report_commands(cli):
+    out = cli("report", "events", "1", "--from", "2025-04-01", "--to", "2025-04-20").output
+    assert out.startswith("block,started")
+    eq = cli("report", "equipment", "Hillside Orchards").output
+    assert eq.startswith("block,equipment")

@@ -95,8 +95,3 @@ def decide(heaters: HeaterSet, cond: Conditions, lit_since: datetime | None, rul
         verdict, why = Verdict.KEEP_RUNNING, "still within reach of critical"
     return Decision(verdict, (why,), rise, tuple(warnings))
 
-
-def fuel_needed(heaters: HeaterSet, start: datetime, end: datetime) -> float:
-    if end <= start:
-        raise ValueError("end must follow start")
-    return heaters.fuel_per_h * (end - start).total_seconds() / 3600.0

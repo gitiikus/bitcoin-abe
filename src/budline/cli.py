@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import signal
-import time
-from datetime import UTC, datetime
+import time as clock
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo
@@ -136,17 +136,12 @@ def evaluate(farm: str) -> None:
 
     with state.db.transaction() as s:
         f = _farm(s, farm)
-        for a, _ in evaluate_farm(s, f.id, now(), stale_after=_stale()):
+        stale = timedelta(minutes=state.settings.stale_station_minutes)
+        for a, _ in evaluate_farm(s, f.id, now(), stale_after=stale):
             temp = f"{a.canopy.temp_c:.1f}C" if a.canopy.temp_c is not None else "n/a"
             starts = ",".join(a.to_start()) or "-"
             typer.echo(f"{a.block_id:12} {a.level.label:14} canopy {temp:>7}  T10 {a.threshold.t10_c:.1f}C  "
                        f"start {starts}")
-
-
-def _stale():
-    from datetime import timedelta
-
-    return timedelta(minutes=state.settings.stale_station_minutes)
 
 
 @user_app.command("add")
@@ -253,7 +248,7 @@ def worker(once: Annotated[bool, typer.Option("--once")] = False) -> None:
     if once:
         typer.echo(f"ran {w.drain()} jobs")
         return
-    w.run_forever(_Stopper().install(), time.sleep, idle_s=state.settings.worker.poll_seconds)
+    w.run_forever(_Stopper().install(), clock.sleep, idle_s=state.settings.worker.poll_seconds)
 
 
 @app.command("scheduler")
@@ -266,7 +261,47 @@ def scheduler(once: Annotated[bool, typer.Option("--once")] = False) -> None:
             report = sched.tick(s, now())
         typer.echo("queued " + (", ".join(report.enqueued) or "nothing"))
         return
-    sched.run_forever(state.db, now, time.sleep, _Stopper().install())
+    sched.run_forever(state.db, now, clock.sleep, _Stopper().install())
+
+
+report_app = typer.Typer(no_args_is_help=True, help="Season reports as CSV.")
+app.add_typer(report_app, name="report")
+
+
+def _span(start: str | None, end: str | None, tz: ZoneInfo) -> tuple[datetime, datetime]:
+    last = date.fromisoformat(end) if end else now().astimezone(tz).date()
+    first = date.fromisoformat(start) if start else last - timedelta(days=30)
+    return datetime.combine(first, time(0), tzinfo=tz), datetime.combine(last + timedelta(days=1), time(0), tzinfo=tz)
+
+
+@report_app.command("events")
+def report_events(
+    farm: str,
+    start: Annotated[str | None, typer.Option("--from")] = None,
+    end: Annotated[str | None, typer.Option("--to")] = None,
+) -> None:
+    from budline.reports import events_csv, farm_events
+
+    with state.db.transaction() as s:
+        f = _farm(s, farm)
+        tz = ZoneInfo(f.timezone)
+        lo, hi = _span(start, end, tz)
+        typer.echo(events_csv(farm_events(s, f.id, lo, hi), tz), nl=False)
+
+
+@report_app.command("equipment")
+def report_equipment(
+    farm: str,
+    start: Annotated[str | None, typer.Option("--from")] = None,
+    end: Annotated[str | None, typer.Option("--to")] = None,
+) -> None:
+    from budline.reports import Prices, equipment_use, usage_csv
+
+    with state.db.transaction() as s:
+        f = _farm(s, farm)
+        lo, hi = _span(start, end, ZoneInfo(f.timezone))
+        rows = equipment_use(s, f.id, lo, hi, now())
+    typer.echo(usage_csv(rows, Prices.from_settings(state.settings)), nl=False)
 
 
 @app.command("jobs")

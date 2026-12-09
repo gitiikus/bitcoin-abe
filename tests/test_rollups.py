@@ -14,7 +14,7 @@ from budline.phenology import DEFAULT_TABLES
 from budline.phenology.chill import ChillTally, chill_hours, season_utah, utah_units
 from budline.phenology.degree_days import APPLE_RED_DELICIOUS_F, DailyExtremes, fahrenheit_milestones
 from budline.phenology.estimate import anchor_gdd, anchored_estimate, apple_model, model_for
-from budline.rollups import daily_extremes, local_day_bounds, missing_days, rollup_station, summarise_day
+from budline.rollups import daily_extremes, local_day_bounds, rollup_station, summarise_day
 from budline.stations import Reading
 from budline.stations.series import Series
 
@@ -81,7 +81,6 @@ def test_rollup_station_upserts(farm_db):
         assert len(s.scalars(select(StationDayRow)).all()) == 2
         got = daily_extremes(s, st.id, day, day + timedelta(days=1))
         assert got == [DailyExtremes(day, 0.0, 11.0)]
-        assert missing_days(got, day, day + timedelta(days=1)) == 1
         with pytest.raises(ValueError):
             rollup_station(s, st, PACIFIC, day, day - timedelta(days=1))
 

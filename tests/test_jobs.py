@@ -257,6 +257,7 @@ def file_db(tmp_path):
     from budline.db import Database
 
     database = Database(f"sqlite:///{tmp_path / 'jobs.sqlite3'}")
+    database.separate_writers = True
     database.create_all()
     yield database
     database.dispose()
@@ -299,7 +300,7 @@ def test_heartbeat_refuses_after_losing_the_job(file_db, clock):
     assert seen["renewed"] is False
 
 
-def test_heartbeat_is_a_noop_on_a_single_connection_db(db, clock):
+def test_heartbeat_is_a_noop_on_sqlite(db, clock):
     reg = Registry()
     seen = {}
 

@@ -67,9 +67,4 @@ def get_readings(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "since/until need a timezone offset")
     if end - start > MAX_WINDOW:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "window longer than 7 days")
-    return [
-        ReadingOut(observed_at=r.observed_at, flags=sorted(r.flags), **{
-            f: getattr(r, f) for f in ReadingOut.model_fields if f not in ("observed_at", "flags")
-        })
-        for r in repo.readings_between(session, station, start, end)
-    ]
+    return [ReadingOut.model_validate(r) for r in repo.readings_between(session, station, start, end)]

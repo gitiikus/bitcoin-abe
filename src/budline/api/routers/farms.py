@@ -8,7 +8,6 @@ from budline.api.routers.common import farm_for
 from budline.api.schemas import BlockOut, FarmOut, LatestAssessment, StationHealthOut
 from budline.db.farm_sync import load_blocks
 from budline.db.models import AssessmentRow, BlockRow, FarmRow
-from budline.engine import RiskLevel
 from budline.stations.health import HealthPolicy, station_health
 
 router = APIRouter(prefix="/farms", tags=["farms"])
@@ -41,18 +40,7 @@ def _latest_by_block(session, farm_id: int) -> dict[int, LatestAssessment]:
             newest, (AssessmentRow.block_id == newest.c.block_id) & (AssessmentRow.evaluated_at == newest.c.at)
         )
     )
-    return {
-        row.block_id: LatestAssessment(
-            evaluated_at=row.evaluated_at,
-            level=RiskLevel(row.level).label,
-            canopy_temp_c=row.canopy_temp_c,
-            t10_c=row.t10_c,
-            projected_min_c=row.projected_min_c,
-            stage=row.payload.get("stage"),
-            decisions=row.payload.get("decisions", {}),
-        )
-        for row in rows
-    }
+    return {row.block_id: LatestAssessment.from_row(row) for row in rows}
 
 
 @router.get("/{farm_id}/blocks", response_model=list[BlockOut])
@@ -80,15 +68,4 @@ def list_blocks(farm_id: int, session: SessionDep, principal: PrincipalDep):
 def stations_health(farm_id: int, request: Request, now: NowDep, session: SessionDep, principal: PrincipalDep):
     farm_for(session, principal, farm_id)
     policy = HealthPolicy.from_settings(request.app.state.settings)
-    return [
-        StationHealthOut(
-            code=h.code,
-            status=h.status.value,
-            last_seen_at=h.last_seen_at,
-            minutes_silent=h.minutes_silent,
-            battery_v=h.battery_v,
-            issues_24h=h.issues_24h,
-            rejects_24h=h.rejects_24h,
-        )
-        for h in station_health(session, farm_id, now, policy)
-    ]
+    return [StationHealthOut.model_validate(h) for h in station_health(session, farm_id, now, policy)]

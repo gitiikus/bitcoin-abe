@@ -9,25 +9,8 @@ from budline.api.routers.common import block_of_subject, farm_for
 from budline.api.schemas import AlertOut
 from budline.auth import Action
 from budline.db.models import AlertRow
-from budline.engine import RiskLevel
 
 router = APIRouter(tags=["alerts"])
-
-
-def _out(a: AlertRow) -> AlertOut:
-    return AlertOut(
-        id=a.id,
-        subject=a.subject,
-        kind=a.kind,
-        level=RiskLevel(a.level).label,
-        peak_level=RiskLevel(a.peak_level).label,
-        opened_at=a.opened_at,
-        updated_at=a.updated_at,
-        acknowledged_at=a.acknowledged_at,
-        acknowledged_by=a.acknowledged_by,
-        resolved_at=a.resolved_at,
-        summary=a.summary,
-    )
 
 
 @router.get("/farms/{farm_id}/alerts", response_model=list[AlertOut])
@@ -43,7 +26,8 @@ def list_alerts(
     if open_only:
         stmt = stmt.where(AlertRow.resolved_at.is_(None))
     rows = session.scalars(stmt.limit(limit)).all()
-    return [_out(a) for a in rows if principal.can(Action.VIEW, farm_id, block_of_subject(a.subject))]
+    visible = [a for a in rows if principal.can(Action.VIEW, farm_id, block_of_subject(a.subject))]
+    return [AlertOut.model_validate(a) for a in visible]
 
 
 @router.post("/alerts/{alert_id}/ack", response_model=AlertOut)
@@ -52,4 +36,4 @@ def ack_alert(alert_id: int, session: SessionDep, principal: PrincipalDep, now: 
     if alert is None or not principal.can(Action.VIEW, alert.farm_id, block_of_subject(alert.subject)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "alert not found")
     principal.require(Action.ACK_ALERT, alert.farm_id, block_of_subject(alert.subject))
-    return _out(acknowledge(session, alert_id, principal.label, now))
+    return AlertOut.model_validate(acknowledge(session, alert_id, principal.label, now))
