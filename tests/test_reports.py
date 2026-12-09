@@ -16,7 +16,7 @@ from budline.reports import (
     farm_events,
     usage_csv,
 )
-from tests.api_support import NOW, auth
+from tests.api_support import NOW
 from tests.factories import add_assessments
 
 T0 = datetime(2025, 4, 12, 8, 0, tzinfo=UTC)
@@ -107,29 +107,27 @@ def test_equipment_use_totals(farm_db):
     assert {r["equipment"]: r["still_running"] for r in out} == {"wm-3": "", "z7a": "yes", "c2-stacks": ""}
 
 
-def test_report_endpoints(env, farm_db):
-    client, farm_id, p = env
-    db, _ = farm_db
+def test_report_endpoints(env, api, farm_db):
+    db, farm_id = farm_db
     _assessments(db, "b7", [RiskLevel.WARNING, RiskLevel.CRITICAL])
     _assessments(db, "c2", [RiskLevel.WARNING])
     q = {"from": (NOW - timedelta(days=5)).isoformat(), "to": NOW.isoformat()}
-    owner = client.get(f"/farms/{farm_id}/reports/frost-events", params=q, headers=auth(p["owner"])).json()
-    assert {e["block"] for e in owner} == {"b7", "c2"}
-    op = client.get(f"/farms/{farm_id}/reports/frost-events", params=q, headers=auth(p["operator"])).json()
-    assert {e["block"] for e in op} == {"b7"}
-    text = client.get(f"/farms/{farm_id}/reports/frost-events", params={**q, "format": "csv"},
-                      headers=auth(p["owner"]))
+    url = f"/farms/{farm_id}/reports"
+
+    def blocks(role):
+        return {e["block"] for e in api.get(f"{url}/frost-events", role, params=q).json()}
+
+    assert blocks("owner") == {"b7", "c2"}
+    assert blocks("operator") == {"b7"}
+    text = api.get(f"{url}/frost-events", "owner", params={**q, "format": "csv"})
     assert text.headers["content-type"].startswith("text/csv")
     assert text.text.startswith("block,started")
-    eq = client.get(f"/farms/{farm_id}/reports/equipment", params=q, headers=auth(p["owner"]))
-    assert eq.json() == []
+    assert api.get(f"{url}/equipment", "owner", params=q).json() == []
 
 
 @pytest.mark.parametrize(
     "params",
     [{"from": "2025-04-01T00:00:00"}, {"from": "2024-01-01T00:00:00Z"}, {"from": "2025-04-14T00:00:00Z"}],
 )
-def test_report_window_validation(env, params):
-    client, farm_id, p = env
-    r = client.get(f"/farms/{farm_id}/reports/equipment", params=params, headers=auth(p["owner"]))
-    assert r.status_code == 422
+def test_report_window_validation(env, api, params):
+    assert api.get(f"/farms/{env[1]}/reports/equipment", "owner", params=params).status_code == 422
