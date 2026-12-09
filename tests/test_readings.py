@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from budline.stations import Reading
+from budline.stations.readings import ReadingFlag
 
 T0 = datetime(2025, 4, 12, 3, 0, tzinfo=UTC)
 
@@ -58,8 +59,21 @@ def test_wet_bulb_tolerates_dew_point_slightly_above_air():
 
 
 def test_with_flags_accumulates():
-    rd = Reading("x", T0, air_temp_c=1.0).with_flags("partial").with_flags("manual")
+    rd = Reading("x", T0, air_temp_c=1.0).with_flags(ReadingFlag.PARTIAL).with_flags(ReadingFlag.MANUAL)
     assert rd.flags == frozenset({"partial", "manual"})
+    assert rd.partial
+    assert not rd.rejected
+
+
+def test_carry_forward_fills_only_gaps():
+    old = Reading("x", T0, air_temp_c=1.0, rh_pct=80, battery_v=12.4)
+    new = Reading("x", T0 + timedelta(minutes=5), air_temp_c=0.5).with_flags(ReadingFlag.PARTIAL)
+    merged = new.carry_forward(old)
+    assert merged.air_temp_c == 0.5
+    assert merged.rh_pct == 80
+    assert merged.battery_v == 12.4
+    assert merged.observed_at == new.observed_at
+    assert merged.partial
 
 
 def test_without_clears_fields():

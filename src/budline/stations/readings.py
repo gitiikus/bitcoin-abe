@@ -3,11 +3,19 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from enum import StrEnum
 
 from budline import psychro
 from budline.stations.fields import MEASURED_FIELDS
 
-__all__ = ["MEASURED_FIELDS", "Reading"]
+__all__ = ["MEASURED_FIELDS", "Reading", "ReadingFlag"]
+
+
+class ReadingFlag(StrEnum):
+    REJECTED = "rejected"
+    PARTIAL = "partial"
+    MANUAL = "manual"
+    BACKFILL = "backfill"
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +67,22 @@ class Reading:
         if bad:
             raise ValueError(f"not measured fields: {sorted(bad)}")
         return replace(self, **{n: None for n in names})
+
+    @property
+    def rejected(self) -> bool:
+        return ReadingFlag.REJECTED in self.flags
+
+    @property
+    def partial(self) -> bool:
+        return ReadingFlag.PARTIAL in self.flags
+
+    def carry_forward(self, previous: Reading) -> Reading:
+        """Fill this reading's gaps from an earlier one. Used to keep QC baselines alive."""
+        values = {}
+        for name in MEASURED_FIELDS:
+            v = getattr(self, name)
+            values[name] = v if v is not None else getattr(previous, name)
+        return replace(self, **values)
 
     def has_any_measurement(self) -> bool:
         return any(getattr(self, n) is not None for n in MEASURED_FIELDS)

@@ -49,16 +49,27 @@ FIELDS: dict[str, FieldSpec] = {
 
 MEASURED_FIELDS: tuple[str, ...] = tuple(FIELDS)
 
-_TEMP_ALIASES = {
-    "c": "C", "degc": "C", "deg c": "C", "°c": "C", "celsius": "C",
-    "f": "F", "degf": "F", "deg f": "F", "°f": "F", "fahrenheit": "F",
-    "k": "K", "kelvin": "K",
+_UNIT_ALIASES: dict[Quantity, dict[str, str]] = {
+    Quantity.TEMPERATURE: {
+        "c": "C", "degc": "C", "deg c": "C", "°c": "C", "celsius": "C",
+        "f": "F", "degf": "F", "deg f": "F", "°f": "F", "fahrenheit": "F",
+        "k": "K", "kelvin": "K",
+    },
+    Quantity.SPEED: {
+        "m/s": "m/s", "meters/second": "m/s", "ms": "m/s", "m s-1": "m/s",
+        "km/h": "km/h", "kph": "km/h", "kmh": "km/h",
+        "mph": "mph", "miles/hour": "mph",
+        "kt": "kt", "kts": "kt", "knots": "kt",
+    },
+    Quantity.DIRECTION: {"deg": "deg", "degrees": "deg", "°": "deg", "compass": "deg", "": "deg"},
+    Quantity.HUMIDITY: {"%": "%", "pct": "%", "percent": "%", "": "%"},
+    Quantity.PERCENT: {"%": "%", "pct": "%", "percent": "%", "": "%", "mv": "mV"},
+    Quantity.VOLTAGE: {"v": "V", "volts": "V", "": "V"},
 }
-_SPEED_ALIASES = {
-    "m/s": "m/s", "meters/second": "m/s", "ms": "m/s", "m s-1": "m/s",
-    "km/h": "km/h", "kph": "km/h", "kmh": "km/h",
-    "mph": "mph", "miles/hour": "mph",
-    "kt": "kt", "kts": "kt", "knots": "kt",
+
+_CONVERTERS = {
+    Quantity.TEMPERATURE: units.to_celsius,
+    Quantity.SPEED: units.speed_to_mps,
 }
 
 
@@ -69,17 +80,7 @@ class UnitError(ValueError):
 def normalise_unit(quantity: Quantity, unit: str | None) -> str | None:
     if unit is None:
         return None
-    key = unit.strip().lower()
-    if quantity is Quantity.TEMPERATURE:
-        found = _TEMP_ALIASES.get(key)
-    elif quantity is Quantity.SPEED:
-        found = _SPEED_ALIASES.get(key)
-    elif quantity is Quantity.DIRECTION:
-        found = "deg" if key in {"deg", "degrees", "°", "compass", ""} else None
-    elif quantity in (Quantity.HUMIDITY, Quantity.PERCENT):
-        found = "%" if key in {"%", "pct", "percent", ""} else None
-    else:
-        found = "V" if key in {"v", "volts", ""} else None
+    found = _UNIT_ALIASES[quantity].get(unit.strip().lower())
     if found is None:
         raise UnitError(f"unrecognised {quantity.value} unit {unit!r}")
     return found
@@ -87,13 +88,10 @@ def normalise_unit(quantity: Quantity, unit: str | None) -> str | None:
 
 def to_canonical(quantity: Quantity, value: float, unit: str | None) -> float:
     unit = normalise_unit(quantity, unit)
-    if unit is None:
+    convert = _CONVERTERS.get(quantity)
+    if unit is None or convert is None:
         return value
-    if quantity is Quantity.TEMPERATURE:
-        return units.to_celsius(value, unit)
-    if quantity is Quantity.SPEED:
-        return units.speed_to_mps(value, unit)
-    return value
+    return convert(value, unit)
 
 
 def compass_to_degrees(text: str) -> float | None:

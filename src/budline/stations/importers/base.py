@@ -58,23 +58,17 @@ class Importer(Protocol):
     def parse(self, text: str, station_id: str) -> ImportResult: ...
 
 
-def read_text(source: str | Path | bytes) -> str:
-    if isinstance(source, bytes):
-        raw = source
-    elif isinstance(source, Path) or (isinstance(source, str) and "\n" not in source and len(source) < 4096):
-        path = Path(source)
-        if path.exists():
-            raw = path.read_bytes()
-        else:
-            return str(source)
-    else:
-        return source
-    for enc in ("utf-8-sig", "cp1252", "latin-1"):
+def decode(raw: bytes) -> str:
+    for enc in ("utf-8-sig", "cp1252"):
         try:
             return raw.decode(enc)
         except UnicodeDecodeError:
             continue
-    raise ValueError("could not decode logger file")
+    return raw.decode("latin-1")
+
+
+def read_file(path: str | Path) -> str:
+    return decode(Path(path).read_bytes())
 
 
 def sniff_rows(text: str) -> Iterator[list[str]]:

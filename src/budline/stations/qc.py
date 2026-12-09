@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 
 from budline.stations.fields import FIELDS, MEASURED_FIELDS, FieldSpec
-from budline.stations.readings import Reading
+from budline.stations.readings import Reading, ReadingFlag
 
 
 class Severity(StrEnum):
@@ -31,6 +31,18 @@ class QcConfig:
     max_future_skew: timedelta = timedelta(minutes=10)
     step_window: timedelta = timedelta(minutes=20)
     low_battery_v: float = 11.6
+
+    @classmethod
+    def from_settings(cls, settings) -> QcConfig:
+        qs = settings.qc
+        cfg = cls(
+            max_future_skew=timedelta(minutes=qs.max_future_skew_minutes),
+            step_window=timedelta(minutes=qs.step_window_minutes),
+            low_battery_v=qs.low_battery_v,
+        )
+        for name, changes in qs.overrides.items():
+            cfg.tune(name, **changes)
+        return cfg
 
     def tune(self, name: str, **changes) -> QcConfig:
         if name not in self.fields:
@@ -56,9 +68,9 @@ class _Screen:
     def cleaned(self) -> Reading:
         out = self.reading
         if self.dropped:
-            out = out.without(*self.dropped).with_flags("partial")
+            out = out.without(*self.dropped).with_flags(ReadingFlag.PARTIAL)
         if not out.has_any_measurement():
-            out = out.with_flags("rejected")
+            out = out.with_flags(ReadingFlag.REJECTED)
         return out
 
 
@@ -66,7 +78,17 @@ class _Screen:
 class _History:
     last: Reading | None = None
     runs: dict[str, tuple[float, int]] = field(default_factory=dict)
-    seen: deque[datetime] = field(default_factory=lambda: deque(maxlen=256))
+    seen: deque[datetime] = field(default_factory=lambda: deque(maxlen=512))
+
+    def bump_run(self, name: str, value: float) -> int:
+        prev_value, count = self.runs.get(name, (None, 0))
+        count = count + 1 if prev_value == value else 1
+        self.runs[name] = (value, count)
+        return count
+
+    def absorb(self, reading: Reading) -> None:
+        self.seen.append(reading.observed_at)
+        self.last = reading if self.last is None else reading.carry_forward(self.last)
 
 
 class QualityControl:
@@ -81,15 +103,35 @@ class QualityControl:
         screen = _Screen(reading)
 
         if not self._screen_timestamp(screen, hist, now):
-            return reading.with_flags("rejected"), screen.issues
+            return reading.with_flags(ReadingFlag.REJECTED), screen.issues
         self._screen_fields(screen, hist)
         self._screen_cross(screen)
 
         cleaned = screen.cleaned()
-        hist.seen.append(reading.observed_at)
-        if "rejected" not in cleaned.flags:
-            hist.last = cleaned if hist.last is None else _merge(hist.last, cleaned)
+        if cleaned.rejected:
+            hist.seen.append(reading.observed_at)
+        else:
+            hist.absorb(cleaned)
         return cleaned, screen.issues
+
+    def prime(self, recent: Iterable[Reading]) -> int:
+        """Load already-accepted readings as history without screening them again.
+
+        A worker that restarts mid-night would otherwise lose its spike baseline
+        and wave through the first bad value it sees.
+        """
+        count = 0
+        for r in sorted(recent, key=lambda x: x.observed_at):
+            hist = self._history.setdefault(r.station_id, _History())
+            if r.observed_at in hist.seen:
+                continue
+            for name in MEASURED_FIELDS:
+                value = getattr(r, name)
+                if value is not None:
+                    hist.bump_run(name, value)
+            hist.absorb(r)
+            count += 1
+        return count
 
     def _screen_timestamp(self, screen: _Screen, hist: _History, now: datetime) -> bool:
         at = screen.reading.observed_at
@@ -114,7 +156,7 @@ class QualityControl:
                 screen.drop(name, "out_of_range", f"{value} not in [{spec.lo}, {spec.hi}]")
             elif spec.max_step is not None and self._spiked(hist.last, reading, name, spec.max_step):
                 screen.drop(name, "spike", f"jump to {value}")
-            elif spec.stuck_after is not None and self._stuck(hist, name, value, spec.stuck_after):
+            elif spec.stuck_after is not None and hist.bump_run(name, value) >= spec.stuck_after:
                 screen.flag(name, "stuck", Severity.WARN, f"{value} repeated {spec.stuck_after}+ times")
 
     def _screen_cross(self, screen: _Screen) -> None:
@@ -149,19 +191,3 @@ class QualityControl:
         if gap <= timedelta(0) or gap > self.config.step_window:
             return False
         return abs(getattr(reading, name) - prev) > max_step
-
-    @staticmethod
-    def _stuck(hist: _History, name: str, value: float, after: int) -> bool:
-        prev_value, count = hist.runs.get(name, (None, 0))
-        count = count + 1 if prev_value == value else 1
-        hist.runs[name] = (value, count)
-        return count >= after
-
-
-def _merge(previous: Reading, current: Reading) -> Reading:
-    """Carry forward the last good value per field so spike checks keep a baseline."""
-    values = {}
-    for name in MEASURED_FIELDS:
-        v = getattr(current, name)
-        values[name] = v if v is not None else getattr(previous, name)
-    return Reading(current.station_id, current.observed_at, flags=current.flags, **values)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from zoneinfo import ZoneInfo
 
-from budline.stations.importers.base import ColumnBinding, Importer, ImportResult, RowError, read_text
+from budline.stations.importers.base import ColumnBinding, Importer, ImportResult, RowError, decode, read_file
 from budline.stations.importers.mapped_csv import MappedCsvImporter
 from budline.stations.importers.toa5 import Toa5Importer
 from budline.stations.importers.weatherlink import WeatherLinkImporter
@@ -26,6 +26,7 @@ __all__ = [
     "RowError",
     "Toa5Importer",
     "WeatherLinkImporter",
+    "decode",
     "detect",
-    "read_text",
+    "read_file",
 ]

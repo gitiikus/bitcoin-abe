@@ -22,6 +22,14 @@ class WorkerSettings(BaseModel):
     lease_seconds: int = Field(120, ge=10)
 
 
+class QcSettings(BaseModel):
+    low_battery_v: float = Field(11.6, gt=0)
+    step_window_minutes: int = Field(20, ge=1)
+    max_future_skew_minutes: int = Field(10, ge=0)
+    offline_minutes: int = Field(180, ge=1)
+    overrides: dict[str, dict[str, float]] = {}
+
+
 class AlertSettings(BaseModel):
     sms_gateway_url: str | None = None
     sms_api_key: str | None = None
@@ -50,6 +58,7 @@ class Settings(BaseSettings):
     stale_station_minutes: int = Field(20, ge=1)
     database: DatabaseSettings = DatabaseSettings()
     worker: WorkerSettings = WorkerSettings()
+    qc: QcSettings = QcSettings()
     alerts: AlertSettings = AlertSettings()
 
     @field_validator("timezone")

@@ -65,49 +65,67 @@ class Assessment:
         return self.with_verdict(Verdict.STOP)
 
 
+class _Weighted:
+    def __init__(self) -> None:
+        self.total = 0.0
+        self.weight = 0.0
+
+    def add(self, value: float | None, weight: float) -> None:
+        if value is not None:
+            self.total += value * weight
+            self.weight += weight
+
+    def mean(self) -> float | None:
+        return self.total / self.weight if self.weight else None
+
+
+def _fresh(series: Series, field: str, cutoff: datetime):
+    r = series.latest(field)
+    return r if r is not None and r.observed_at >= cutoff else None
+
+
 def estimate_canopy(
     block: Block,
     stations: Mapping[str, Series],
     now: datetime,
     stale_after: timedelta = timedelta(minutes=20),
 ) -> CanopyEstimate:
-    temps: list[tuple[float, float]] = []
-    dews: list[tuple[float, float]] = []
+    """Blend linked stations into one canopy picture.
+
+    Each field takes its own freshest value inside the staleness window, so a
+    logger that dropped humidity on its last scan still lends its dew point
+    from the scan before.
+    """
+    cutoff = now - stale_after
+    temp, dew = _Weighted(), _Weighted()
     inversions: list[float] = []
     winds: list[float] = []
     used: list[str] = []
     stale: list[str] = []
     for link in block.stations:
-        series = stations.get(link.station_id)
-        latest = series.latest("air_temp_c") if series else None
-        if latest is None or now - latest.observed_at > stale_after:
+        series = stations.get(link.station_id) or Series()
+        latest = _fresh(series, "air_temp_c", cutoff)
+        if latest is None:
             stale.append(link.station_id)
             continue
         used.append(link.station_id)
-        temps.append((latest.air_temp_c + link.offset_c, link.weight))
-        dp = latest.resolved_dew_point()
-        if dp is not None:
-            dews.append((dp, link.weight))
-        prof = profile_from_reading(latest)
+        temp.add(latest.air_temp_c + link.offset_c, link.weight)
+        humid = _fresh(series, "dew_point_c", cutoff) or _fresh(series, "rh_pct", cutoff)
+        dew.add(humid.resolved_dew_point() if humid else None, link.weight)
+        upper = _fresh(series, "upper_temp_c", cutoff)
+        prof = profile_from_reading(upper) if upper else None
         if prof is not None:
             inversions.append(prof.strength())
-        if latest.wind_speed_mps is not None:
-            winds.append(latest.wind_speed_mps)
+        wind = _fresh(series, "wind_speed_mps", cutoff)
+        if wind is not None:
+            winds.append(wind.wind_speed_mps)
 
-    def wmean(pairs: list[tuple[float, float]]) -> float | None:
-        if not pairs:
-            return None
-        total = sum(w for _, w in pairs)
-        return sum(v * w for v, w in pairs) / total
-
-    temp = wmean(temps)
-    if temp is not None:
-        temp += block.cold_offset_c
+    mean_temp = temp.mean()
     return CanopyEstimate(
-        temp,
-        wmean(dews),
-        max(inversions) if inversions else None,
-        max(winds) if winds else None,
+        mean_temp + block.cold_offset_c if mean_temp is not None else None,
+        dew.mean(),
+        max(inversions, default=None),
+        max(winds, default=None),
         tuple(used),
         tuple(stale),
     )

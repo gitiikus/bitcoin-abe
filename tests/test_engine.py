@@ -170,3 +170,26 @@ def test_short_lookback_limits_damage_run():
     ctx = EvaluationContext(NOW, damage_lookback=timedelta(minutes=20))
     a = evaluate_block(make_block(), StageState("full_bloom"), {"st-a": trailing_series("st-a", temps)}, ctx)
     assert a.risk.minutes_below_t10 == 20
+
+
+def test_canopy_takes_each_field_from_its_freshest_reading():
+    rs = Series(
+        [
+            Reading("st-a", NOW - timedelta(minutes=10), air_temp_c=0.5, rh_pct=85, wind_speed_mps=0.6),
+            Reading("st-a", NOW, air_temp_c=0.2),
+        ]
+    )
+    est = estimate_canopy(make_block(), {"st-a": rs}, NOW)
+    assert est.temp_c == pytest.approx(0.2)
+    assert est.dew_point_c is not None
+    assert est.wind_mps == 0.6
+
+
+def test_canopy_ignores_stale_humidity():
+    rs = Series(
+        [
+            Reading("st-a", NOW - timedelta(hours=2), air_temp_c=3.0, rh_pct=50),
+            Reading("st-a", NOW, air_temp_c=0.2),
+        ]
+    )
+    assert estimate_canopy(make_block(), {"st-a": rs}, NOW).dew_point_c is None

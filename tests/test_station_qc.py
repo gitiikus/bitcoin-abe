@@ -29,13 +29,13 @@ def test_out_of_range_field_dropped():
     assert ("air_temp_c", "out_of_range") in codes(issues)
     assert out.air_temp_c is None
     assert out.rh_pct == 80
-    assert "partial" in out.flags
+    assert out.partial
 
 
 def test_everything_bad_is_rejected():
     qc = QualityControl()
     out, _ = qc.check(r(air_temp_c=99.0), NOW)
-    assert "rejected" in out.flags
+    assert out.rejected
 
 
 def test_future_timestamp_rejected():
@@ -43,7 +43,7 @@ def test_future_timestamp_rejected():
     out, issues = qc.check(r(minutes=600, air_temp_c=1.0), NOW)
     assert codes(issues) == [("observed_at", "future_timestamp")]
     assert issues[0].severity is Severity.REJECT
-    assert "rejected" in out.flags
+    assert out.rejected
 
 
 def test_duplicate_timestamp_rejected():
@@ -137,3 +137,33 @@ def test_tune_does_not_touch_shared_registry():
 
     QcConfig().tune("air_temp_c", hi=10)
     assert FIELDS["air_temp_c"].hi == 50.0
+
+
+def test_prime_restores_spike_baseline():
+    qc = QualityControl()
+    assert qc.prime([r(0, air_temp_c=1.0), r(5, air_temp_c=1.2)]) == 2
+    _, issues = qc.check(r(10, air_temp_c=9.0), NOW)
+    assert ("air_temp_c", "spike") in codes(issues)
+
+
+def test_prime_marks_timestamps_seen():
+    qc = QualityControl()
+    qc.prime([r(0, air_temp_c=1.0)])
+    _, issues = qc.check(r(0, air_temp_c=1.0), NOW)
+    assert codes(issues) == [("observed_at", "duplicate")]
+
+
+def test_prime_skips_repeats_and_counts_runs():
+    qc = QualityControl(QcConfig().tune("air_temp_c", stuck_after=3))
+    primed = qc.prime([r(0, air_temp_c=2.0), r(5, air_temp_c=2.0), r(5, air_temp_c=2.0)])
+    assert primed == 2
+    _, issues = qc.check(r(10, air_temp_c=2.0), NOW)
+    assert ("air_temp_c", "stuck") in codes(issues)
+
+
+def test_rejected_reading_does_not_become_baseline():
+    qc = QualityControl()
+    qc.check(r(0, air_temp_c=1.0), NOW)
+    qc.check(r(5, air_temp_c=99.0), NOW)
+    _, issues = qc.check(r(10, air_temp_c=1.5), NOW)
+    assert issues == []

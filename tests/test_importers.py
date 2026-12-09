@@ -17,8 +17,9 @@ from budline.stations.importers import (
     MappedCsvImporter,
     Toa5Importer,
     WeatherLinkImporter,
+    decode,
     detect,
-    read_text,
+    read_file,
 )
 
 FIX = Path(__file__).parent / "fixtures" / "loggers"
@@ -70,7 +71,7 @@ def test_binding_rejects_unknown_field():
 
 def test_toa5_parses_tower_file():
     imp = Toa5Importer(PACIFIC, upper_column="AirTC_10m_Avg")
-    res = imp.parse(read_text(FIX / "orchard_tower_toa5.dat"), "nw-tower")
+    res = imp.parse(read_file(FIX / "orchard_tower_toa5.dat"), "nw-tower")
     assert res.ok, res.errors
     assert res.meta["station_name"] == "NW_Tower"
     assert res.meta["table"] == "Frost5"
@@ -86,7 +87,7 @@ def test_toa5_parses_tower_file():
 
 
 def test_toa5_without_upper_binding_ignores_column():
-    res = Toa5Importer(PACIFIC).parse(read_text(FIX / "orchard_tower_toa5.dat"), "t")
+    res = Toa5Importer(PACIFIC).parse(read_file(FIX / "orchard_tower_toa5.dat"), "t")
     assert all(r.upper_temp_c is None for r in res.readings)
 
 
@@ -131,7 +132,7 @@ def test_toa5_fall_back_hour_uses_second_fold():
 
 
 def test_weatherlink_parses_stacked_header():
-    res = WeatherLinkImporter(PACIFIC).parse(read_text(FIX / "hilltop_weatherlink.txt"), "hilltop")
+    res = WeatherLinkImporter(PACIFIC).parse(read_file(FIX / "hilltop_weatherlink.txt"), "hilltop")
     assert res.ok, res.errors
     assert len(res.readings) == 4
     assert res.skipped == 1
@@ -180,7 +181,7 @@ def _packhouse_importer(**kw):
 
 
 def test_mapped_csv():
-    res = _packhouse_importer().parse(read_text(FIX / "packhouse_export.csv"), "packhouse")
+    res = _packhouse_importer().parse(read_file(FIX / "packhouse_export.csv"), "packhouse")
     assert len(res.readings) == 3
     assert [r.station_id for r in res.readings] == ["packhouse", "packhouse", "lower-block"]
     assert res.readings[2].wind_speed_mps is None
@@ -209,8 +210,8 @@ def test_mapped_csv_header_problems():
 
 
 def test_detect():
-    assert isinstance(detect(read_text(FIX / "orchard_tower_toa5.dat"), PACIFIC), Toa5Importer)
-    assert isinstance(detect(read_text(FIX / "hilltop_weatherlink.txt"), PACIFIC), WeatherLinkImporter)
+    assert isinstance(detect(read_file(FIX / "orchard_tower_toa5.dat"), PACIFIC), Toa5Importer)
+    assert isinstance(detect(read_file(FIX / "hilltop_weatherlink.txt"), PACIFIC), WeatherLinkImporter)
     assert detect("a,b\n", PACIFIC) is None
     assert detect("", PACIFIC) is None
 
@@ -220,9 +221,17 @@ def test_detect_skips_tab_files_that_are_not_weatherlink():
     assert detect("Date\tTime\tTemp\n", PACIFIC) is None
 
 
-def test_read_text_variants(tmp_path):
+def test_read_file_falls_back_to_cp1252(tmp_path):
     p = tmp_path / "x.csv"
     p.write_bytes("temp\n21°\n".encode("cp1252"))
-    assert "21°" in read_text(p)
-    assert read_text(b"\xef\xbb\xbfabc") == "abc"
-    assert read_text("a,b\n1,2") == "a,b\n1,2"
+    assert "21°" in read_file(p)
+
+
+def test_decode_strips_bom_and_never_fails():
+    assert decode(b"\xef\xbb\xbfabc") == "abc"
+    assert decode(bytes([0x81, 0x8d])) == "\x81\x8d"
+
+
+def test_read_file_missing(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        read_file(tmp_path / "nope.dat")

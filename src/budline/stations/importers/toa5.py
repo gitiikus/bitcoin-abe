@@ -103,11 +103,8 @@ class Toa5Importer:
             try:
                 unit = normalise_unit(FIELDS[target].quantity, raw_unit)
             except UnitError:
-                if target == "leaf_wetness":
-                    unit = None
-                else:
-                    result.errors.append(RowError(3, f"column {col}: unknown unit {raw_unit!r}"))
-                    continue
+                result.errors.append(RowError(3, f"column {col}: unknown unit {raw_unit!r}"))
+                continue
             out.append(ColumnBinding(col.strip(), target, unit))
         return out
 
