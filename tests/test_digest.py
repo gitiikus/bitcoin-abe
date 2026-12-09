@@ -8,34 +8,25 @@ from budline.alerts import acknowledge
 from budline.alerts.channels import Recorder
 from budline.alerts.messages import Formatter
 from budline.alerts.sender import QuietHours, SendPolicy, send_due
-from budline.db.models import AssessmentRow, BlockRow, ContactRow
+from budline.db.models import ContactRow
 from budline.engine import RiskLevel
 from budline.jobs import Worker, enqueue
 from budline.jobs.handlers import NIGHT_DIGEST, build_registry
 from budline.jobs.scheduler import Scheduler, Task
 from budline.reports.digest import build_digest, queue_digest, render_digest
 from budline.solar import Night
-from tests.factories import frost_signal_for, open_alerts_for
+from tests.factories import add_assessments, frost_signal_for, open_alerts_for
 
 NIGHT = Night(date(2025, 4, 12), datetime(2025, 4, 13, 2, 45, tzinfo=UTC), datetime(2025, 4, 13, 13, 18, tzinfo=UTC))
 MORNING = datetime(2025, 4, 13, 14, 40, tzinfo=UTC)
 
 
 def _cold_night(db, farm_id):
+    add_assessments(db, "b7", [
+        (NIGHT.sunset + timedelta(hours=4, minutes=10 * i), lvl, temp, {"minutes_below_t10": 20 * (lvl == 4)})
+        for i, (lvl, temp) in enumerate([(1, 0.5), (3, -1.9), (4, -2.6), (2, -1.2)])
+    ])
     with db.transaction() as s:
-        b7 = s.scalar(select(BlockRow.id).where(BlockRow.code == "b7"))
-        for i, (lvl, temp) in enumerate([(1, 0.5), (3, -1.9), (4, -2.6), (2, -1.2)]):
-            s.add(
-                AssessmentRow(
-                    block_id=b7,
-                    evaluated_at=NIGHT.sunset + timedelta(hours=4, minutes=10 * i),
-                    level=lvl,
-                    canopy_temp_c=temp,
-                    t10_c=-2.2,
-                    projected_min_c=None,
-                    payload={"minutes_below_t10": 20 * (lvl == 4)},
-                )
-            )
         ops.start_run(s, ops.EquipmentRef(farm_id, "b7", "wm-3"), NIGHT.sunset + timedelta(hours=4), "ana")
         ops.stop_run(s, ops.EquipmentRef(farm_id, "b7", "wm-3"), NIGHT.sunrise - timedelta(minutes=18), "ana")
     (alert_id,) = open_alerts_for(db, farm_id, NIGHT.sunset + timedelta(hours=4, minutes=10),

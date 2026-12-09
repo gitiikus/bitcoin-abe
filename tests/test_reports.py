@@ -3,10 +3,8 @@ import io
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
 
 from budline import operations as ops
-from budline.db.models import AssessmentRow, BlockRow
 from budline.engine import RiskLevel
 from budline.reports import (
     Point,
@@ -19,6 +17,7 @@ from budline.reports import (
     usage_csv,
 )
 from tests.api_support import NOW, auth
+from tests.factories import add_assessments
 
 T0 = datetime(2025, 4, 12, 8, 0, tzinfo=UTC)
 
@@ -69,12 +68,9 @@ def test_clipped_hours(start, stop, hours):
 
 
 def _assessments(db, code, levels):
-    with db.transaction() as s:
-        pk = s.scalar(select(BlockRow.id).where(BlockRow.code == code))
-        for i, lvl in enumerate(levels):
-            s.add(AssessmentRow(block_id=pk, evaluated_at=T0 + timedelta(minutes=5 * i), level=int(lvl),
-                                canopy_temp_c=-1.0 - i * 0.1, t10_c=-2.2, projected_min_c=None,
-                                payload={"minutes_below_t10": 0, "decisions": {"wm-3": {"verdict": "start"}}}))
+    start = {"minutes_below_t10": 0, "decisions": {"wm-3": {"verdict": "start"}}}
+    add_assessments(db, code, [(T0 + timedelta(minutes=5 * i), lvl, -1.0 - i * 0.1, dict(start))
+                               for i, lvl in enumerate(levels)])
 
 
 def test_farm_events_from_db(farm_db):

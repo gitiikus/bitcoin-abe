@@ -88,3 +88,35 @@ def calibrate(
         except ValueError as exc:
             raise typer.BadParameter(str(exc)) from None
     typer.echo(f"{station} {field} offset {offset:+g} from now on")
+
+
+@app.command("backfill")
+def backfill_cmd(farm: str, station: str, paths: list[Path], queue: Annotated[bool, typer.Option("--queue")] = False):
+    """Load past seasons. --queue hands each file to the worker instead of loading here."""
+    from budline.ingest import IngestError, backfill, parse_file
+    from budline.jobs import enqueue
+    from budline.jobs.handlers import BACKFILL
+    from budline.rollups import rollup_station
+    from budline.stations.importers import read_file
+
+    with state.db.transaction() as s:
+        f = farm_by_name(s, farm)
+        st = repo.station_by_code(s, f.id, station)
+        if st is None:
+            raise typer.BadParameter(f"station {station!r} is not on {f.name}")
+        tz = ZoneInfo(f.timezone)
+        for path in paths:
+            if queue:
+                job = enqueue(s, BACKFILL, {"farm_id": f.id, "station": station, "path": str(path.resolve())},
+                              now=now(), priority=200)
+                typer.echo(f"{path.name}: queued as job {job.id}")
+                continue
+            try:
+                parsed, _ = parse_file(st, read_file(path), tz)
+            except IngestError as exc:
+                raise typer.BadParameter(str(exc)) from None
+            done = backfill(s, st, parsed.readings, tz, now())
+            if done.days:
+                rollup_station(s, st, tz, min(done.days), max(done.days))
+            typer.echo(f"{path.name}: {done.totals.stored} stored over {len(done.days)} days, "
+                       f"{done.totals.duplicates} already had, {done.totals.rejected} rejected")

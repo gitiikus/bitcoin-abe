@@ -102,3 +102,18 @@ def open_alerts_for(db, farm_id: int, at: datetime, *signals) -> list[int]:
 
     with db.transaction() as s:
         return [o.alert.id for o in reconcile(s, farm_id, list(signals), at)]
+
+
+def add_assessments(db, block_code: str, rows, t10_c: float = -2.2) -> None:
+    """rows: (evaluated_at, level, canopy_temp_c, payload) tuples for one block of the fixture farm."""
+    from sqlalchemy import select
+
+    from budline.db.models import AssessmentRow, BlockRow
+
+    with db.transaction() as s:
+        pk = s.scalar(select(BlockRow.id).where(BlockRow.code == block_code))
+        s.add_all(
+            AssessmentRow(block_id=pk, evaluated_at=at, level=int(level), canopy_temp_c=canopy, t10_c=t10_c,
+                          projected_min_c=(payload or {}).pop("projected_min_c", None), payload=payload or {})
+            for at, level, canopy, payload in rows
+        )

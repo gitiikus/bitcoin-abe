@@ -39,6 +39,7 @@ class StationRow(Base):
     upper_height_m: Mapped[float] = mapped_column(Float, default=10.0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_seen_at: Mapped[datetime | None]
+    site_formula: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     farm: Mapped[FarmRow] = relationship(back_populates="stations")
 

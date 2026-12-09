@@ -16,6 +16,8 @@ from budline.jobs.handlers.alerting import (
     run_supply_check,
 )
 from budline.jobs.handlers.common import (
+    BACKFILL,
+    CALIBRATE_SITES,
     EQUIPMENT_CHECK,
     ESCALATE,
     EVALUATE_FARM,
@@ -29,8 +31,8 @@ from budline.jobs.handlers.common import (
     SUPPLY_CHECK,
 )
 from budline.jobs.handlers.digest import run_night_digest
-from budline.jobs.handlers.forecast import run_fetch_forecast
-from budline.jobs.handlers.ingest import run_ingest_file
+from budline.jobs.handlers.forecast import run_calibrate_sites, run_fetch_forecast
+from budline.jobs.handlers.ingest import run_backfill, run_ingest_file
 from budline.jobs.handlers.rollup import run_rollup_days
 from budline.jobs.queue import purge_finished
 from budline.jobs.worker import JobContext, Registry
@@ -50,6 +52,8 @@ def build_registry(transports: dict[str, Transport] | None = None, send_policy: 
     reg.register(NIGHT_DIGEST)(run_night_digest)
     reg.register(EQUIPMENT_CHECK)(run_equipment_check)
     reg.register(SUPPLY_CHECK)(run_supply_check)
+    reg.register(BACKFILL)(run_backfill)
+    reg.register(CALIBRATE_SITES)(run_calibrate_sites)
     return reg
 
 
@@ -68,6 +72,8 @@ def run_purge_jobs(ctx: JobContext) -> dict:
 
 
 __all__ = [
+    "BACKFILL",
+    "CALIBRATE_SITES",
     "EQUIPMENT_CHECK",
     "ESCALATE",
     "EVALUATE_FARM",

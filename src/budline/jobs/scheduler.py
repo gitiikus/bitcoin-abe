@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from budline.db.models import FarmRow, ScheduleStateRow
 from budline.jobs import queue
 from budline.jobs.handlers import (
+    CALIBRATE_SITES,
     EQUIPMENT_CHECK,
     ESCALATE,
     EVALUATE_FARM,
@@ -66,6 +67,7 @@ DEFAULT_TASKS: tuple[Task, ...] = (
     Task("purge", PURGE_JOBS, None, None, per_farm=False, daily_at=time(11, 0)),
     Task("rollup", ROLLUP_DAYS, timedelta(hours=6), timedelta(hours=6), priority=150),
     Task("forecast", FETCH_FORECAST, timedelta(hours=1), timedelta(hours=3), priority=120),
+    Task("calibrate", CALIBRATE_SITES, None, None, daily_at=time(10, 0), season_only=True),
     Task("digest", NIGHT_DIGEST, None, None, daily_at=time(7, 30), season_only=True),
 )
 

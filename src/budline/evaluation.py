@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -21,7 +20,8 @@ from budline.db.models import (
     StationRow,
 )
 from budline.engine import Assessment, Block, EvaluationContext, StageState, evaluate_block
-from budline.forecast import HourlyPoint, Projection, forecast_night, night_projection
+from budline.forecast import HourlyPoint, Projection, SiteFormula, forecast_night, night_projection
+from budline.forecast.history import formula_from_json
 from budline.operations import latest_observation
 from budline.phenology import DEFAULT_TABLES, TableRegistry
 from budline.phenology.estimate import anchored_estimate, model_for
@@ -109,6 +109,7 @@ class FarmSnapshot:
     stations: dict[str, Series]
     heights: dict[str, tuple[float, float]]
     elevations: dict[str, float]
+    formulas: dict[str, SiteFormula]
     night: Night
     station_pks: dict[str, int]
 
@@ -124,7 +125,7 @@ class FarmSnapshot:
             ).all()
         )
         cols = (StationRow.code, StationRow.id, StationRow.canopy_height_m, StationRow.upper_height_m,
-                StationRow.elevation_m)
+                StationRow.elevation_m, StationRow.site_formula)
         station_q = select(*cols).where(StationRow.farm_id == farm_id, StationRow.active.is_(True))
         station_rows = session.execute(station_q).all()
         return cls(
@@ -132,8 +133,9 @@ class FarmSnapshot:
             blocks=blocks,
             block_pks=pks,
             stations=repo.series_for(session, farm_id, [r[0] for r in station_rows], now - LOOKBACK, now),
-            heights={code: (c, u) for code, _, c, u, _ in station_rows},
-            elevations={code: e for code, _, _, _, e in station_rows},
+            heights={r[0]: (r[2], r[3]) for r in station_rows},
+            elevations={r[0]: r[4] for r in station_rows},
+            formulas={r[0]: f for r in station_rows if (f := formula_from_json(r[5])) is not None},
             night=night_for(now, farm.lat, farm.lon, ZoneInfo(farm.timezone)),
             station_pks={code: pk for code, pk, *_ in station_rows},
         )
@@ -174,7 +176,7 @@ def evaluate_farm(
             settings, now, sunrise=sunrise, running=running_equipment(session, pk), registry=registry,
             sensor_heights=snap.heights, elevations=snap.elevations,
         )
-        projection = _projection(block, snap.stations, snap.night, external) if in_night else None
+        projection = _projection(block, snap, external) if in_night else None
         a = evaluate_block(block, stage, snap.stations, ctx, projection)
         out.append((a, _store(session, pk, a, stage, now)))
     session.flush()
@@ -205,14 +207,14 @@ def external_projection(session: Session, farm_id: int, night: Night, now: datet
     return night_projection(points, night)
 
 
-def _projection(block: Block, stations: Mapping[str, Series], night: Night, extra: Projection | None):
-    """Blend the best station's projections with the gridded forecast, if there is one."""
+def _projection(block: Block, snap: FarmSnapshot, extra: Projection | None):
+    """Blend the best station's projections, with its site formula if one is calibrated, and the gridded forecast."""
     extras = [extra] if extra is not None else []
     for link in sorted(block.stations, key=lambda x: -x.weight):
-        series = stations.get(link.station_id)
-        if series is None or not len(series):
+        series = snap.stations.get(link.station_id)
+        if not series:
             continue
-        fc = forecast_night(night, series, extra=extras)
+        fc = forecast_night(snap.night, series, snap.formulas.get(link.station_id), extra=extras)
         if fc.best is not None:
             return fc.best
     return extra

@@ -183,3 +183,38 @@ def test_forecast_night_ignores_readings_without_temp_at_sunset():
     rs.append(Reading("s", SUNSET, rh_pct=60))
     fc = forecast_night(NIGHT, rs, calibrate_site(history(10)))
     assert [p.method for p in fc.projections] == ["site_formula", "cooling_curve"]
+
+
+def test_formula_json_roundtrip():
+    from budline.forecast.history import formula_from_json, formula_to_json
+
+    f = calibrate_site(history(10))
+    assert formula_from_json(formula_to_json(f)) == f
+    assert formula_from_json(None) is None
+    assert formula_from_json({}) is None
+
+
+def test_night_records_and_recalibrate_from_db(farm_db):
+    from budline.db import readings as repo
+    from budline.forecast.history import night_records, recalibrate
+    from budline.ingest import ingest_readings
+    from budline.solar import frost_night
+
+    db, farm_id = farm_db
+    lat, lon = 47.42, -120.31
+    with db.transaction() as s:
+        st = repo.station_by_code(s, farm_id, "nw-tower")
+        for i in range(8):
+            evening = date(2025, 4, 1) + timedelta(days=i)
+            n = frost_night(evening, lat, lon)
+            t0, td = 8.0 + i % 3, -4.0 + i % 2
+            rows = [Reading("nw-tower", n.sunset + timedelta(minutes=30 * k),
+                            air_temp_c=t0 - 0.8 * math.sqrt(k), dew_point_c=td) for k in range(20)]
+            ingest_readings(s, st, rows, n.sunrise + timedelta(hours=1))
+        recs = night_records(s, st, lat, lon, date(2025, 4, 8), nights=10)
+        assert len(recs) == 8
+        assert recs[0].sunset_temp_c > recs[0].observed_min_c
+        formula = recalibrate(s, st, lat, lon, date(2025, 4, 8))
+        assert formula is not None and formula.nights == 8
+        assert st.site_formula["nights"] == 8
+        assert recalibrate(s, st, lat, lon, date(2025, 3, 1)) is None

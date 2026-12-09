@@ -75,3 +75,22 @@ def damage_csv(rows: Iterable[tuple[str, Any]]) -> str:
         ("observed_kill", lambda r: _rounded(r[1].observed_kill)),
         ("buds_cut", lambda r: r[1].buds_cut),
     ])
+
+
+def seasons_csv(rows) -> str:
+    return to_csv(rows, [
+        ("station", lambda r: r.station),
+        ("season", lambda r: r.season),
+        ("days", lambda r: r.days),
+        ("coverage", lambda r: _rounded(r.coverage)),
+        ("min_c", lambda r: _rounded(r.min_c, 1)),
+        ("min_on", lambda r: r.min_on.isoformat() if r.min_on else ""),
+        ("frost_days_0", lambda r: r.frost_days[0.0]),
+        ("frost_days_-2.2", lambda r: r.frost_days[-2.2]),
+        ("frost_days_-4", lambda r: r.frost_days[-4.0]),
+        ("last_spring_frost", lambda r: r.last_spring_frost.isoformat() if r.last_spring_frost else ""),
+        ("first_autumn_frost", lambda r: r.first_autumn_frost.isoformat() if r.first_autumn_frost else ""),
+        ("chill_hours", lambda r: _rounded(r.chill_hours, 0)),
+        ("utah_units", lambda r: _rounded(r.utah_units, 0)),
+        ("gdd_to_apr1", lambda r: _rounded(r.gdd_to_apr1, 1)),
+    ])

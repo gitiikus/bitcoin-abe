@@ -1,13 +1,11 @@
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
 
 from budline.alerts import AlertKind, Signal
-from budline.db.models import AssessmentRow, BlockRow
 from budline.engine import RiskLevel
 from tests.api_support import NOW, auth
-from tests.factories import frost_signal_for, open_alerts_for
+from tests.factories import add_assessments, frost_signal_for, open_alerts_for
 
 
 def test_health_is_public(env):
@@ -33,10 +31,7 @@ def test_farm_listing_only_shows_memberships(env, api):
 
 def test_blocks_filtered_by_scope(env, db, api):
     client, farm_id, p = env
-    with db.transaction() as s:
-        pk = s.scalar(select(BlockRow.id).where(BlockRow.code == "b7"))
-        s.add(AssessmentRow(block_id=pk, evaluated_at=NOW, level=3, canopy_temp_c=-1.9, t10_c=-2.2,
-                            projected_min_c=-3.0, payload={"stage": "full_bloom", "decisions": {}}))
+    add_assessments(db, "b7", [(NOW, 3, -1.9, {"stage": "full_bloom", "decisions": {}, "projected_min_c": -3.0})])
     owner = api.get(f"/farms/{farm_id}/blocks", "owner").json()
     assert [b["code"] for b in owner] == ["b7", "c2"]
     assert owner[0]["latest"]["level"] == "critical"
@@ -172,11 +167,8 @@ def test_mask(address, masked, api):
 
 def test_farm_summary(env, api, db):
     _, farm_id, _ = env
-    with db.transaction() as s:
-        for code, level in (("b7", 3), ("c2", 1)):
-            pk = s.scalar(select(BlockRow.id).where(BlockRow.code == code))
-            s.add(AssessmentRow(block_id=pk, evaluated_at=NOW, level=level, canopy_temp_c=-1.0, t10_c=-2.2,
-                                projected_min_c=None, payload={}))
+    for code, level in (("b7", 3), ("c2", 1)):
+        add_assessments(db, code, [(NOW, level, -1.0, {})])
     _alerts(db, farm_id)
     owner = api.get(f"/farms/{farm_id}/summary", "owner").json()
     assert owner["worst"] == "critical"

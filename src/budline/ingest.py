@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -13,7 +13,7 @@ from budline.db import readings as repo
 from budline.db.models import StationRow
 from budline.stations.importers import ImportResult, importer_for
 from budline.stations.qc import QcConfig, QcIssue, QualityControl
-from budline.stations.readings import Reading
+from budline.stations.readings import Reading, ReadingFlag
 
 PRIME_WINDOW = timedelta(hours=3)
 
@@ -98,6 +98,13 @@ class IngestError(ValueError):
     pass
 
 
+def parse_file(station: StationRow, text: str, tz: ZoneInfo, importer=None) -> tuple[ImportResult, str]:
+    importer = importer or importer_for(station.format, tz, station.upper_column, text)
+    if importer is None:
+        raise IngestError(f"cannot tell what format this file is for station {station.code}")
+    return importer.parse(text, station.code), importer.name
+
+
 def ingest_file(
     session: Session,
     station: StationRow,
@@ -106,9 +113,45 @@ def ingest_file(
     now: datetime,
     importer=None,
 ) -> tuple[ImportResult, IngestReport]:
-    importer = importer or importer_for(station.format, tz, station.upper_column, text)
-    if importer is None:
-        raise IngestError(f"cannot tell what format this file is for station {station.code}")
-    parsed = importer.parse(text, station.code)
-    report = ingest_readings(session, station, parsed.readings, now, source=importer.name)
-    return parsed, report
+    parsed, source = parse_file(station, text, tz, importer)
+    return parsed, ingest_readings(session, station, parsed.readings, now, source=source)
+
+
+@dataclass
+class BackfillReport:
+    station: str
+    chunks: int = 0
+    days: set = field(default_factory=set)
+    totals: IngestReport | None = None
+
+
+def backfill(
+    session: Session,
+    station: StationRow,
+    readings: Sequence[Reading],
+    tz: ZoneInfo,
+    now: datetime,
+    chunk: int = 2000,
+    on_chunk: Callable[[int], None] | None = None,
+) -> BackfillReport:
+    """Load a past season in chunks, oldest first, flagged so reports can tell it apart.
+
+    Each chunk is screened against the one before it, so a whole year of
+    one-minute data does not have to fit through QC in one go. Local days
+    touched are returned so their rollups can be rebuilt.
+    """
+    out = BackfillReport(station.code, totals=IngestReport(station.code))
+    ordered = sorted((r.with_flags(ReadingFlag.BACKFILL) for r in readings), key=lambda r: r.observed_at)
+    for i in range(0, len(ordered), chunk):
+        part = ordered[i : i + chunk]
+        rep = ingest_readings(session, station, part, now, source="backfill")
+        for name in ("received", "stored", "duplicates", "rejected", "partial", "wrong_station"):
+            setattr(out.totals, name, getattr(out.totals, name) + getattr(rep, name))
+        out.totals.issues.extend(rep.issues)
+        out.days.update(r.observed_at.astimezone(tz).date() for r in part)
+        out.chunks += 1
+        if on_chunk is not None:
+            on_chunk(out.chunks)
+    return out
+
+

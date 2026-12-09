@@ -15,6 +15,8 @@ FETCH_FORECAST = "fetch_forecast"
 NIGHT_DIGEST = "night_digest"
 EQUIPMENT_CHECK = "equipment_check"
 SUPPLY_CHECK = "supply_check"
+BACKFILL = "backfill"
+CALIBRATE_SITES = "calibrate_sites"
 
 
 def farm_of(ctx: JobContext) -> FarmRow:
