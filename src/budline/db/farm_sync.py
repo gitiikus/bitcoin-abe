@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -34,13 +35,15 @@ def _assign(row, report: SyncReport, label: str, **values) -> None:
         report.updated.append(label)
 
 
-def sync_farm(session: Session, farm: Farm) -> SyncReport:
+def sync_farm(session: Session, farm: Farm, now: datetime | None = None) -> SyncReport:
     """Make the database match the farm file.
 
-    Blocks missing from the file are archived rather than deleted so their
-    history stays reportable. Equipment missing from the file is removed;
-    its run log goes with it, which is why the CLI asks first.
+    Nothing with history is deleted. Blocks and stations missing from the
+    file are archived or deactivated, equipment is retired, so run logs and
+    readings stay reportable. Links between blocks and stations carry no
+    history and are simply removed.
     """
+    now = now or datetime.now(UTC)
     row = session.scalar(select(FarmRow).where(FarmRow.name == farm.name))
     if row is None:
         row = FarmRow(name=farm.name, timezone=str(farm.tz), lat=farm.lat, lon=farm.lon)
@@ -50,14 +53,19 @@ def sync_farm(session: Session, farm: Farm) -> SyncReport:
     else:
         report = SyncReport(row.id)
         _assign(row, report, f"farm:{farm.name}", timezone=str(farm.tz), lat=farm.lat, lon=farm.lon)
+    stations = _sync_stations(session, row.id, farm, report)
+    _sync_blocks(session, row.id, farm, stations, report, now)
+    session.flush()
+    return report
 
-    stations = {s.code: s for s in session.scalars(select(StationRow).where(StationRow.farm_id == row.id))}
+
+def _sync_stations(session: Session, farm_id: int, farm: Farm, report: SyncReport) -> dict[str, StationRow]:
+    stations = {s.code: s for s in session.scalars(select(StationRow).where(StationRow.farm_id == farm_id))}
     for code, entry in farm.stations.items():
         st = stations.get(code)
         if st is None:
-            st = StationRow(farm_id=row.id, code=code)
+            st = stations[code] = StationRow(farm_id=farm_id, code=code)
             session.add(st)
-            stations[code] = st
             report.created.append(f"station:{code}")
         _assign(
             st,
@@ -75,19 +83,22 @@ def sync_farm(session: Session, farm: Farm) -> SyncReport:
             st.active = False
             report.archived.append(f"station:{code}")
     session.flush()
+    return stations
 
+
+def _sync_blocks(session, farm_id: int, farm: Farm, stations, report: SyncReport, now: datetime) -> None:
     blocks = {
         b.code: b
         for b in session.scalars(
             select(BlockRow)
-            .where(BlockRow.farm_id == row.id)
+            .where(BlockRow.farm_id == farm_id)
             .options(selectinload(BlockRow.links), selectinload(BlockRow.equipment))
         )
     }
     for code, block in farm.blocks.items():
         br = blocks.get(code)
         if br is None:
-            br = BlockRow(farm_id=row.id, code=code, links=[], equipment=[])
+            br = BlockRow(farm_id=farm_id, code=code, links=[], equipment=[])
             session.add(br)
             report.created.append(f"block:{code}")
         _assign(
@@ -106,13 +117,11 @@ def sync_farm(session: Session, farm: Farm) -> SyncReport:
             archived=False,
         )
         _sync_links(br, block, stations, report)
-        _sync_equipment(br, block, farm.zone_sources, report)
+        _sync_equipment(br, block, farm.zone_sources, report, now)
     for code, br in blocks.items():
         if code not in farm.blocks and not br.archived:
             br.archived = True
             report.archived.append(f"block:{code}")
-    session.flush()
-    return report
 
 
 def _sync_links(br: BlockRow, block: Block, stations: dict[str, StationRow], report: SyncReport) -> None:
@@ -131,14 +140,14 @@ def _sync_links(br: BlockRow, block: Block, stations: dict[str, StationRow], rep
             _assign(lk, report, f"link:{br.code}/{code}", weight=link.weight, offset_c=link.offset_c)
 
 
-def _sync_equipment(br: BlockRow, block: Block, zone_sources: dict[str, str], report: SyncReport) -> None:
+def _sync_equipment(br: BlockRow, block: Block, zone_sources: dict[str, str], report: SyncReport, now) -> None:
     items = [*block.wind_machines, *block.sprinkler_zones, *block.heaters]
     wanted = {codec.code_of(i): i for i in items}
     current = {e.code: e for e in br.equipment}
     for code, eq in current.items():
-        if code not in wanted:
-            br.equipment.remove(eq)
-            report.removed.append(f"equipment:{code}")
+        if code not in wanted and eq.retired_at is None:
+            eq.retired_at = now
+            report.archived.append(f"equipment:{code}")
     for code, item in wanted.items():
         eq = current.get(code)
         if eq is None:
@@ -152,6 +161,7 @@ def _sync_equipment(br: BlockRow, block: Block, zone_sources: dict[str, str], re
             kind=codec.kind_of(item),
             spec=codec.to_spec(item),
             water_source=zone_sources.get(code),
+            retired_at=None,
         )
 
 
@@ -172,7 +182,7 @@ def load_blocks(session: Session, farm_id: int, include_archived: bool = False) 
 def block_from_row(br: BlockRow) -> Block:
     grouped: dict[str, list] = {k: [] for k in codec.KINDS}
     for eq in sorted(br.equipment, key=lambda e: e.code):
-        if eq.out_of_service:
+        if eq.out_of_service or eq.retired_at is not None:
             continue
         grouped[eq.kind].append(codec.from_spec(eq.kind, eq.code, eq.spec))
     return Block(

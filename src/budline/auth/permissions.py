@@ -97,11 +97,11 @@ class Principal:
             raise Forbidden(f"{self.label} may not {action.value} on {where}")
 
     def farms(self) -> set[int] | None:
-        """Farm ids this principal can see at all; None means every farm."""
-        if self.is_admin and self.station is None:
-            return None
+        """Farm ids this principal can view; None means every farm. Station tokens view nothing."""
         if self.station is not None:
-            return {self.station[0]}
+            return set()
+        if self.is_admin:
+            return None
         return set(self.grants)
 
     def visible_blocks(self, farm_id: int, blocks: Iterable[str]) -> list[str]:

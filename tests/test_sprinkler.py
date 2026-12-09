@@ -4,8 +4,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from budline import psychro
-from budline.equipment import Conditions, SprinklerRules, SprinklerZone, Verdict, WaterSource
+from budline.equipment import SprinklerRules, SprinklerZone, Verdict, WaterSource
 from budline.equipment import sprinkler as sp
+from tests.factories import conditions
 
 NOW = datetime(2025, 4, 12, 10, 0, tzinfo=UTC)
 SUNRISE = datetime(2025, 4, 12, 13, 20, tzinfo=UTC)
@@ -19,7 +20,7 @@ def zone(**kw):
 
 
 def cond(air, dew=-6.0, at=NOW, wet_bulb=None, sunrise=SUNRISE):
-    return Conditions(at, air, CRIT, sunrise=sunrise, dew_point_c=dew, wet_bulb_c=wet_bulb)
+    return conditions(air, at=at, sunrise=sunrise, dew_point_c=dew, wet_bulb_c=wet_bulb)
 
 
 def test_zone_flow():

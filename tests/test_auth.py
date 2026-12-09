@@ -107,7 +107,7 @@ def test_station_principal_only_pushes_own_readings():
     assert not p.can(Action.PUSH_READINGS, 1, station="hilltop")
     assert not p.can(Action.PUSH_READINGS, 2, station="nw")
     assert not p.can(Action.VIEW, 1)
-    assert p.farms() == {1}
+    assert p.farms() == set()
 
 
 def test_require_raises():

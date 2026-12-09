@@ -1,21 +1,22 @@
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
-from budline.equipment import Conditions, Verdict
+from budline.equipment import Verdict
 from budline.equipment.heater import HeaterKind, HeaterRules, HeaterSet, decide, fuel_needed
+from tests.factories import DAWN, FROST_NIGHT, FULL_BLOOM_T10, conditions
 
-NOW = datetime(2025, 4, 12, 11, 0, tzinfo=UTC)
-SUNRISE = datetime(2025, 4, 12, 13, 20, tzinfo=UTC)
-CRIT = -2.2
+NOW = FROST_NIGHT
+SUNRISE = DAWN
+CRIT = FULL_BLOOM_T10
 
 
 def stacks(count=40, area=1.0, **kw):
     return HeaterSet("h1", HeaterKind.RETURN_STACK, count, area, **kw)
 
 
-def cond(canopy, inversion=2.0, at=NOW, sunrise=SUNRISE):
-    return Conditions(at, canopy, CRIT, inversion_c=inversion, sunrise=sunrise)
+def cond(canopy, inversion=2.0, **kw):
+    return conditions(canopy, inversion_c=inversion, **kw)
 
 
 def test_validation():

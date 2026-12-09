@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy import select
 
 from budline.db import readings as repo
-from budline.db import sync_farm
 from budline.db.models import AssessmentRow, BlockRow, EquipmentRow, EquipmentRunRow, JobRow, StageObservationRow
 from budline.engine import RiskLevel
 from budline.evaluation import current_stage, evaluate_farm, running_equipment
@@ -22,9 +21,8 @@ NOW = datetime(2025, 4, 13, 10, 0, tzinfo=UTC)
 
 
 @pytest.fixture
-def farm_id(db, hillside_farm):
-    with db.transaction() as s:
-        return sync_farm(s, hillside_farm).farm_id
+def farm_id(farm_db):
+    return farm_db[1]
 
 
 def seed_cold_night(db, farm_id, temps=(1.0, 0.2, -0.6, -1.4, -2.0)):

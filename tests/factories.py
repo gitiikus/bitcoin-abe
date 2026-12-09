@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from budline.engine import Block, StationLink
+from budline.equipment import Conditions
 from budline.stations import Reading
 from budline.stations.series import Series
 
@@ -59,3 +60,11 @@ def make_block(**overrides) -> Block:
     }
     base.update(overrides)
     return Block(**base)
+
+
+FULL_BLOOM_T10 = -2.2
+DAWN = datetime(2025, 4, 12, 13, 20, tzinfo=UTC)
+
+
+def conditions(canopy: float, at: datetime = FROST_NIGHT, sunrise: datetime | None = DAWN, **kw) -> Conditions:
+    return Conditions(at, canopy, kw.pop("critical", FULL_BLOOM_T10), sunrise=sunrise, **kw)

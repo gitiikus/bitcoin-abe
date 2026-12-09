@@ -35,14 +35,6 @@ class StationEntry(_Strict):
     upper_height_m: float = 10.0
 
 
-    def importer(self, tz: ZoneInfo):
-        from budline.stations.importers import Toa5Importer, WeatherLinkImporter
-
-        if self.format == "toa5":
-            return Toa5Importer(tz, upper_column=self.upper_column)
-        if self.format == "weatherlink":
-            return WeatherLinkImporter(tz)
-        return None
 
 
 class LinkEntry(_Strict):

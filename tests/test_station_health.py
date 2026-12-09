@@ -1,10 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
 from budline.config import Settings
 from budline.db import readings as repo
-from budline.db import sync_farm
 from budline.ingest import ingest_readings
 from budline.stations import Reading
 from budline.stations.health import HealthPolicy, HealthStatus, station_health
@@ -12,13 +9,6 @@ from budline.stations.qc import QcConfig
 
 T0 = datetime(2025, 4, 12, 8, 0, tzinfo=UTC)
 NOW = T0 + timedelta(hours=1)
-
-
-@pytest.fixture
-def farm_db(db, hillside_farm):
-    with db.transaction() as s:
-        farm_id = sync_farm(s, hillside_farm).farm_id
-    return db, farm_id
 
 
 def rd(minutes, temp, station="nw-tower", **kw):

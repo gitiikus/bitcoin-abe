@@ -1,17 +1,18 @@
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
-from budline.equipment import Conditions, PowerSource, Verdict, WindMachine, WindRules
+from budline.equipment import PowerSource, Verdict, WindMachine, WindRules
 from budline.equipment import wind_machine as wm
+from tests.factories import DAWN, FROST_NIGHT, FULL_BLOOM_T10, conditions
 
-NOW = datetime(2025, 4, 12, 11, 0, tzinfo=UTC)
-SUNRISE = datetime(2025, 4, 12, 13, 20, tzinfo=UTC)
-CRIT = -2.2
+NOW = FROST_NIGHT
+SUNRISE = DAWN
+CRIT = FULL_BLOOM_T10
 
 
-def cond(canopy, inversion=2.0, wind=0.5, at=NOW, sunrise=SUNRISE):
-    return Conditions(at, canopy, CRIT, inversion, wind, sunrise)
+def cond(canopy, inversion=2.0, wind=0.5, **kw):
+    return conditions(canopy, inversion_c=inversion, wind_mps=wind, **kw)
 
 
 @pytest.fixture

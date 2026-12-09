@@ -133,12 +133,16 @@ def test_broken_toml(tmp_path):
 
 
 def test_station_entries_build_importers(hillside_farm):
-    from budline.stations.importers import Toa5Importer, WeatherLinkImporter
+    from budline.stations.importers import Toa5Importer, WeatherLinkImporter, importer_for
 
     farm = hillside_farm
-    toa = farm.stations["nw-tower"].importer(farm.tz)
+
+    def imp(entry):
+        return importer_for(entry.format, farm.tz, entry.upper_column)
+
+    toa = imp(farm.stations["nw-tower"])
     assert isinstance(toa, Toa5Importer)
     assert toa.columns["AirTC_10m_Avg"] == "upper_temp_c"
-    assert isinstance(farm.stations["hilltop"].importer(farm.tz), WeatherLinkImporter)
+    assert isinstance(imp(farm.stations["hilltop"]), WeatherLinkImporter)
     pushed = parse_farm(base_farm(stations=[{"id": "p"}]))
-    assert pushed.stations["p"].importer(pushed.tz) is None
+    assert imp(pushed.stations["p"]) is None

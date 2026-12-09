@@ -87,6 +87,7 @@ class EquipmentRow(Base):
     spec: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     water_source: Mapped[str | None] = mapped_column(String(64))
     out_of_service: Mapped[bool] = mapped_column(Boolean, default=False)
+    retired_at: Mapped[datetime | None]
 
     block: Mapped[BlockRow] = relationship(back_populates="equipment")
     runs: Mapped[list[EquipmentRunRow]] = relationship(back_populates="equipment", cascade="all, delete-orphan")

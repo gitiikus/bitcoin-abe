@@ -20,3 +20,13 @@ def hillside_farm():
     from budline.config import load_farm
 
     return load_farm(FIXTURES / "farms" / "hillside.toml")
+
+
+@pytest.fixture
+def farm_db(db, hillside_farm):
+    """Database with the hillside fixture farm synced in. Yields (db, farm_id)."""
+    from budline.db import sync_farm
+
+    with db.transaction() as s:
+        farm_id = sync_farm(s, hillside_farm).farm_id
+    return db, farm_id

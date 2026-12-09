@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from budline.db import readings as repo
 from budline.db.models import StationRow
-from budline.stations.importers import ImportResult, detect
+from budline.stations.importers import ImportResult, importer_for
 from budline.stations.qc import QcConfig, QcIssue, QualityControl
 from budline.stations.readings import Reading
 
@@ -111,19 +111,9 @@ def ingest_file(
     now: datetime,
     importer=None,
 ) -> tuple[ImportResult, IngestReport]:
-    importer = importer or _importer_for(station, text, tz)
+    importer = importer or importer_for(station.format, tz, station.upper_column, text)
     if importer is None:
         raise IngestError(f"cannot tell what format this file is for station {station.code}")
     parsed = importer.parse(text, station.code)
     report = ingest_readings(session, station, parsed.readings, now, source=importer.name)
     return parsed, report
-
-
-def _importer_for(station: StationRow, text: str, tz: ZoneInfo):
-    from budline.stations.importers import Toa5Importer, WeatherLinkImporter
-
-    if station.format == "toa5":
-        return Toa5Importer(tz, upper_column=station.upper_column)
-    if station.format == "weatherlink":
-        return WeatherLinkImporter(tz)
-    return detect(text, tz)

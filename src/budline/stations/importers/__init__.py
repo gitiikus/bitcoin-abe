@@ -10,6 +10,17 @@ from budline.stations.importers.weatherlink import WeatherLinkImporter
 SNIFFERS: list[type] = [Toa5Importer, WeatherLinkImporter]
 
 
+def importer_for(fmt: str, tz: ZoneInfo, upper_column: str | None = None, text: str | None = None):
+    """The importer a station's configured format calls for, sniffing the text when the format says push."""
+    if fmt == "toa5":
+        return Toa5Importer(tz, upper_column=upper_column)
+    if fmt == "weatherlink":
+        return WeatherLinkImporter(tz)
+    if text is not None:
+        return detect(text, tz)
+    return None
+
+
 def detect(text: str, tz: ZoneInfo) -> Importer | None:
     head = text.lstrip("\ufeff")[:2048]
     for cls in SNIFFERS:
@@ -28,5 +39,6 @@ __all__ = [
     "WeatherLinkImporter",
     "decode",
     "detect",
+    "importer_for",
     "read_file",
 ]

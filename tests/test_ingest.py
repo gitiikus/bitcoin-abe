@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy import func, select
 
 from budline.db import readings as repo
-from budline.db import sync_farm
 from budline.db.models import QcIssueRow, ReadingRow
 from budline.ingest import IngestError, ingest_file, ingest_readings
 from budline.stations import Reading
@@ -15,13 +14,6 @@ PACIFIC = ZoneInfo("America/Los_Angeles")
 LOGGERS = Path(__file__).parent / "fixtures" / "loggers"
 T0 = datetime(2025, 4, 12, 8, 0, tzinfo=UTC)
 NOW = T0 + timedelta(hours=1)
-
-
-@pytest.fixture
-def farm_db(db, hillside_farm):
-    with db.transaction() as s:
-        farm_id = sync_farm(s, hillside_farm).farm_id
-    return db, farm_id
 
 
 def rd(minutes, temp, station="nw-tower", **kw):

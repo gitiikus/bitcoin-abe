@@ -12,11 +12,14 @@ dependencies = [
     "pydantic-settings>=2.12,<2.13",
     "sqlalchemy>=2.0.40,<2.1",
     "alembic>=1.18,<1.19",
+    "fastapi>=0.128,<0.130",
+    "uvicorn>=0.40,<0.41",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest==9.0.2",
+    "httpx==0.28.1",
     "pytest-cov==7.0.0",
     "ruff==0.15.1",
 ]
@@ -37,3 +40,6 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Query", "fastapi.Depends", "fastapi.Header"]
