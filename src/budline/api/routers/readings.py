@@ -58,7 +58,6 @@ def get_readings(
     until: datetime | None = Query(None),
 ):
     farm_for(session, principal, farm_id)
-    principal.require(Action.VIEW, farm_id)
     station = repo.station_by_code(session, farm_id, code)
     if station is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "station not found")

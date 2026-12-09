@@ -39,7 +39,6 @@ def list_alerts(
     limit: int = Query(100, ge=1, le=500),
 ):
     farm_for(session, principal, farm_id)
-    principal.require(Action.VIEW, farm_id)
     stmt = select(AlertRow).where(AlertRow.farm_id == farm_id).order_by(AlertRow.opened_at.desc())
     if open_only:
         stmt = stmt.where(AlertRow.resolved_at.is_(None))

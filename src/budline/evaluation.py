@@ -16,11 +16,11 @@ from budline.db.models import (
     EquipmentRow,
     EquipmentRunRow,
     FarmRow,
-    StageObservationRow,
     StationRow,
 )
 from budline.engine import Assessment, Block, EvaluationContext, StageState, evaluate_block
 from budline.forecast import forecast_night
+from budline.operations import latest_observation
 from budline.phenology import DEFAULT_TABLES, TableRegistry
 from budline.solar import Night, latest_sunrise, night_for
 from budline.stations.series import Series
@@ -29,12 +29,7 @@ LOOKBACK = timedelta(hours=14)
 
 
 def current_stage(session: Session, block_pk: int, block: Block, registry: TableRegistry) -> StageState:
-    obs = session.scalar(
-        select(StageObservationRow)
-        .where(StageObservationRow.block_id == block_pk)
-        .order_by(StageObservationRow.observed_at.desc())
-        .limit(1)
-    )
+    obs = latest_observation(session, block_pk)
     if obs is not None:
         return StageState(obs.stage, obs.progress, obs.observed_at, obs.source)
     first = block.table(registry).stages[0]

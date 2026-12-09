@@ -22,7 +22,3 @@ def farm_of(ctx: JobContext) -> FarmRow:
 
 def changes(outcomes: list[Outcome]) -> dict[str, str]:
     return {o.alert.subject: o.change.value for o in outcomes if o.change is not Change.UNCHANGED}
-
-
-def wants_send(outcomes: list[Outcome]) -> bool:
-    return any(o.queued for o in outcomes)

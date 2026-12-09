@@ -30,3 +30,6 @@ def farm_db(db, hillside_farm):
     with db.transaction() as s:
         farm_id = sync_farm(s, hillside_farm).farm_id
     return db, farm_id
+
+
+pytest_plugins = ["tests.api_support"]

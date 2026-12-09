@@ -37,6 +37,7 @@ class AlertSettings(BaseModel):
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_from: str = "frost@localhost"
+    inbound_secret: str | None = None
     escalate_after_minutes: int = Field(10, ge=1)
     quiet_start: time | None = None
     quiet_end: time | None = None

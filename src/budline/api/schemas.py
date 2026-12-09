@@ -91,3 +91,40 @@ class AlertOut(BaseModel):
     acknowledged_by: str | None
     resolved_at: datetime | None
     summary: str
+
+
+class RunOut(BaseModel):
+    id: int
+    equipment: str
+    started_at: datetime
+    stopped_at: datetime | None
+    started_by: str
+    stop_reason: str | None
+
+
+class StopIn(BaseModel):
+    reason: str | None = Field(None, max_length=200)
+
+
+class ServiceIn(BaseModel):
+    out_of_service: bool
+
+
+class StageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stage: str
+    progress: float = Field(0.0, ge=0.0, le=1.0)
+    observed_at: AwareDatetime | None = None
+    note: str | None = Field(None, max_length=500)
+
+
+class StageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    stage: str
+    progress: float
+    observed_at: datetime
+    source: str
+    observer: str | None
+    note: str | None

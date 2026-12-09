@@ -7,10 +7,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from budline import __version__
-from budline.api.routers import alerts, farms, readings
+from budline.api.routers import alerts, farms, hooks, operations, readings
 from budline.auth import Forbidden
 from budline.config import Settings, get_settings
 from budline.db import Database
+from budline.operations import Conflict
 
 
 def create_app(
@@ -28,6 +29,14 @@ def create_app(
     async def _forbidden(request: Request, exc: Forbidden):
         return JSONResponse({"detail": str(exc)}, status_code=403)
 
+    @app.exception_handler(Conflict)
+    async def _conflict(request: Request, exc: Conflict):
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
+    @app.exception_handler(LookupError)
+    async def _missing(request: Request, exc: LookupError):
+        return JSONResponse({"detail": str(exc.args[0]) if exc.args else "not found"}, status_code=404)
+
     @app.get("/health", tags=["meta"])
     def health():
         return {"ok": True, "version": __version__}
@@ -35,4 +44,6 @@ def create_app(
     app.include_router(farms.router)
     app.include_router(readings.router)
     app.include_router(alerts.router)
+    app.include_router(operations.router)
+    app.include_router(hooks.router)
     return app

@@ -1,50 +1,12 @@
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from budline.alerts import AlertKind, Signal, reconcile
-from budline.api.app import create_app
-from budline.auth import tokens
-from budline.config import Settings
-from budline.db import readings as repo
-from budline.db import sync_farm
-from budline.db.models import AssessmentRow, BlockRow, FarmRow, MembershipRow, UserRow
+from budline.db.models import AssessmentRow, BlockRow
 from budline.engine import RiskLevel
-
-NOW = datetime(2025, 4, 13, 10, 0, tzinfo=UTC)
-SECRET = "s" * 32
-
-
-@pytest.fixture
-def env(db, hillside_farm):
-    settings = Settings(secret_key=SECRET)
-    with db.transaction() as s:
-        farm_id = sync_farm(s, hillside_farm).farm_id
-        other = FarmRow(name="Elsewhere", lat=46, lon=-119)
-        s.add(other)
-        s.flush()
-        people = {}
-        for email, role, blocks in [
-            ("owner@x", "owner", []),
-            ("op@x", "operator", ["b7"]),
-            ("view@x", "viewer", ["c2"]),
-        ]:
-            u = UserRow(email=email, name=email.split("@")[0])
-            s.add(u)
-            s.flush()
-            s.add(MembershipRow(user_id=u.id, farm_id=farm_id, role=role, blocks=blocks))
-            people[role] = tokens.issue(s, SECRET, "t", [], user_id=u.id).plaintext
-        station = repo.station_by_code(s, farm_id, "nw-tower")
-        people["station"] = tokens.issue(s, SECRET, "logger", [], station_id=station.id).plaintext
-        people["other_farm"] = other.id
-    client = TestClient(create_app(settings, db, clock=lambda: NOW))
-    return client, farm_id, people
-
-
-def auth(tok):
-    return {"Authorization": f"Bearer {tok}"}
+from tests.api_support import NOW, auth
 
 
 def test_health_is_public(env):

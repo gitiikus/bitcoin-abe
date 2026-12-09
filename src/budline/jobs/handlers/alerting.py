@@ -8,13 +8,13 @@ from budline.alerts.messages import Formatter
 from budline.alerts.sender import SendPolicy, send_due
 from budline.config import get_settings
 from budline.evaluation import evaluate_farm
-from budline.jobs.handlers.common import SEND_DELIVERIES, changes, farm_of, wants_send
+from budline.jobs.handlers.common import SEND_DELIVERIES, changes, farm_of
 from budline.jobs.worker import JobContext
 from budline.stations.health import station_health
 
 
 def _kick_sender(ctx: JobContext, outcomes) -> None:
-    if wants_send(outcomes):
+    if any(o.queued for o in outcomes):
         ctx.enqueue(SEND_DELIVERIES, {}, dedupe_key="send", priority=10)
 
 
