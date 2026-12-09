@@ -34,7 +34,11 @@ def test_settings_reject_bad_values():
     with pytest.raises(ValidationError):
         Settings(timezone="Mars/Olympus")
     with pytest.raises(ValidationError):
-        Settings(alerts={"quiet_hours": (22, 30)})
+        Settings(alerts={"quiet_start": "22:00"})
+    with pytest.raises(ValidationError):
+        Settings(alerts={"quiet_start": "22:00", "quiet_end": "22:00"})
+    with pytest.raises(ValidationError):
+        Settings(alerts={"quiet_start": "25:00", "quiet_end": "05:00"})
 
 
 def test_load_settings_layers(tmp_path, monkeypatch):

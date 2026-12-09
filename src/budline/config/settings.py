@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import tomllib
+from datetime import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 
@@ -37,14 +38,19 @@ class AlertSettings(BaseModel):
     smtp_port: int = 587
     smtp_from: str = "frost@localhost"
     escalate_after_minutes: int = Field(10, ge=1)
-    quiet_hours: tuple[int, int] | None = None
+    quiet_start: time | None = None
+    quiet_end: time | None = None
+    quiet_bypass_level: int = Field(3, ge=1, le=4)
+    max_send_attempts: int = Field(4, ge=1)
+    per_address_limit: int = Field(6, ge=1)
 
-    @field_validator("quiet_hours")
-    @classmethod
-    def _hours(cls, v: tuple[int, int] | None) -> tuple[int, int] | None:
-        if v is not None and not all(0 <= h <= 23 for h in v):
-            raise ValueError("quiet hours must be 0..23")
-        return v
+    @model_validator(mode="after")
+    def _quiet_pair(self) -> AlertSettings:
+        if (self.quiet_start is None) != (self.quiet_end is None):
+            raise ValueError("set both quiet_start and quiet_end, or neither")
+        if self.quiet_start is not None and self.quiet_start == self.quiet_end:
+            raise ValueError("quiet window has no length")
+        return self
 
 
 class Settings(BaseSettings):
