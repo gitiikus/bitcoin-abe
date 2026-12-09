@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from budline.cli.core import db_app, farm_app, now, state
 from budline.config import FarmFileError, load_farm
+from budline.config.farm_file import review
 from budline.db import sync_farm
 from budline.db.migrate import current, head, upgrade
 from budline.db.models import FarmRow
@@ -44,6 +45,9 @@ def farm_sync(path: Path, dry_run: Annotated[bool, typer.Option("--dry-run")] = 
                 typer.echo(f"{label:9} {item}")
         if not report.changed:
             typer.echo("nothing to change")
+        for finding in review(farm):
+            if finding.severity == "warn":
+                typer.echo(f"check {finding}", err=True)
         if dry_run:
             session.rollback()
             typer.echo("dry run, nothing saved")
@@ -58,3 +62,21 @@ def farm_list() -> None:
     with state.db.transaction() as s:
         for f in s.scalars(select(FarmRow).order_by(FarmRow.id)):
             typer.echo(f"{f.id:4}  {f.name}  ({f.timezone})")
+
+
+@farm_app.command("check")
+def farm_check(path: Path, strict: Annotated[bool, typer.Option("--strict", help="fail on warnings")] = False) -> None:
+    """Load a farm file and point out things that are allowed but probably wrong."""
+    try:
+        farm = load_farm(path)
+    except FarmFileError as exc:
+        for p in exc.problems:
+            typer.echo(f"error {p}", err=True)
+        raise typer.Exit(2) from None
+    findings = review(farm)
+    for f in findings:
+        typer.echo(str(f))
+    warns = sum(1 for f in findings if f.severity == "warn")
+    typer.echo(f"{len(farm.blocks)} blocks, {len(farm.stations)} stations, {warns} warnings")
+    if strict and warns:
+        raise typer.Exit(1)
