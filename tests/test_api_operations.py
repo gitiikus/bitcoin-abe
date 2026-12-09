@@ -2,11 +2,11 @@ from datetime import timedelta
 
 import pytest
 
-from budline.alerts import AlertKind, Signal, reconcile
 from budline.api.routers.hooks import signature
 from budline.db.models import ContactRow
 from budline.engine import RiskLevel
 from tests.api_support import HOOK_SECRET, NOW
+from tests.factories import frost_signal_for, open_alerts_for
 
 
 def url(farm_id, block="b7", rest=""):
@@ -90,9 +90,7 @@ def alert_with_contact(env, farm_db):
     db, _ = farm_db
     with db.transaction() as s:
         s.add(ContactRow(farm_id=farm_id, name="Ana", phone="+15095550101"))
-        s.flush()
-        out = reconcile(s, farm_id, [Signal("block:b7", AlertKind.FROST, RiskLevel.WARNING, "cold", "b7")], NOW)
-        return client, out[0].alert.id
+    return client, open_alerts_for(db, farm_id, NOW, frost_signal_for("b7", RiskLevel.WARNING))[0]
 
 
 def _post_sms(client, body, secret=HOOK_SECRET):

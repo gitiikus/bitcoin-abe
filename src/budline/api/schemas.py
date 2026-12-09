@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from typing import Literal
 
@@ -353,3 +353,31 @@ class CalibrationOut(BaseModel):
     effective_from: datetime
     note: str | None
     set_by: str
+
+
+class DamageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    night_of: date
+    stage: str
+    buds_cut: int = Field(gt=0, le=5000)
+    buds_dead: int = Field(ge=0)
+    note: str | None = Field(None, max_length=500)
+
+
+class ComparisonOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    night_of: date
+    stage: str
+    min_canopy_c: float | None
+    expected_kill: float | None
+    observed_kill: float
+    buds_cut: int
+    surprise: float | None
+
+
+class DamageOut(BaseModel):
+    nights: list[ComparisonOut]
+    shift_c: float | None
+    verdict: str | None

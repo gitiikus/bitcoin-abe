@@ -21,6 +21,7 @@ from budline.api.routers import (
     operations,
     readings,
     reports,
+    scouting,
     supplies,
 )
 from budline.auth import Forbidden
@@ -72,8 +73,8 @@ def create_app(
     def health():
         return {"ok": True, "version": __version__}
 
-    for module in (farms, readings, alerts, operations, hooks, reports, admin, controllers, supplies, offsets,
-                   metrics):
+    for module in (farms, readings, alerts, operations, scouting, hooks, reports, admin, controllers, supplies,
+                   offsets, metrics):
         app.include_router(module.router)
     app.include_router(readings.calibration_router)
     app.mount("/dashboard", StaticFiles(directory=STATIC, html=True), name="dashboard")

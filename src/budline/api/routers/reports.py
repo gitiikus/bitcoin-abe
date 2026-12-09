@@ -7,10 +7,11 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import PlainTextResponse
 
+from budline import damage
 from budline.api.deps import NowDep, PrincipalDep, SessionDep
 from budline.api.routers.common import farm_for, time_window
 from budline.auth import Action
-from budline.reports import Prices, equipment_use, events_csv, farm_events, usage_csv
+from budline.reports import Prices, damage_csv, equipment_use, events_csv, farm_events, usage_csv
 
 router = APIRouter(prefix="/farms/{farm_id}/reports", tags=["reports"])
 
@@ -58,3 +59,10 @@ def equipment(
         return PlainTextResponse(usage_csv(rows, prices), media_type="text/csv")
     currency = request.app.state.settings.prices.currency
     return [u.as_dict(prices, currency) for u in rows]
+
+
+@router.get("/damage")
+def damage_table(farm_id: int, session: SessionDep, principal: PrincipalDep):
+    farm_for(session, principal, farm_id)
+    rows = [(b, c) for b, c in damage.farm_comparisons(session, farm_id) if principal.can(Action.VIEW, farm_id, b)]
+    return PlainTextResponse(damage_csv(rows), media_type="text/csv")

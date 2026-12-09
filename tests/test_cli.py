@@ -11,8 +11,8 @@ FIX = Path(__file__).parent / "fixtures"
 
 
 def test_db_status(cli):
-    assert "head 0013" in cli("db", "status").output
-    assert "database at 0013" in cli("db", "upgrade").output
+    assert "head 0014" in cli("db", "status").output
+    assert "database at 0014" in cli("db", "upgrade").output
 
 
 def test_farm_sync_and_list(cli):

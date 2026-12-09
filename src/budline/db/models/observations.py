@@ -98,3 +98,18 @@ class CalibrationRow(Base):
     effective_from: Mapped[datetime]
     note: Mapped[str | None] = mapped_column(String(200))
     set_by: Mapped[str] = mapped_column(String(160))
+
+
+class DamageSampleRow(Base):
+    __tablename__ = "damage_samples"
+    __table_args__ = (Index("ix_damage_block_night", "block_id", "night_of"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    block_id: Mapped[int] = mapped_column(ForeignKey("blocks.id", ondelete="CASCADE"))
+    night_of: Mapped[date] = mapped_column(Date)
+    sampled_at: Mapped[datetime]
+    stage: Mapped[str] = mapped_column(String(32))
+    buds_cut: Mapped[int] = mapped_column(Integer)
+    buds_dead: Mapped[int] = mapped_column(Integer)
+    observer: Mapped[str] = mapped_column(String(160))
+    note: Mapped[str | None] = mapped_column(Text)

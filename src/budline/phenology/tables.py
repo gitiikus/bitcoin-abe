@@ -225,6 +225,16 @@ class TableRegistry:
         except KeyError:
             raise KeyError(f"no critical temperature table for crop {crop!r}") from None
 
+    def require_stage(self, crop: str, variety: str | None, stage: str) -> CriticalTable:
+        """The table for a crop, after checking the stage is one of its own. ValueError lists the valid ones."""
+        table = self.lookup(crop, variety)
+        try:
+            table.stage(stage)
+        except KeyError:
+            valid = ", ".join(s.code for s in table)
+            raise ValueError(f"{stage!r} is not a {crop} stage; expected one of {valid}") from None
+        return table
+
     def _resolve(self, crop: str) -> str:
         key = crop_key(crop)
         return self._aliases.get(key, key)

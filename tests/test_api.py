@@ -3,10 +3,11 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
-from budline.alerts import AlertKind, Signal, reconcile
+from budline.alerts import AlertKind, Signal
 from budline.db.models import AssessmentRow, BlockRow
 from budline.engine import RiskLevel
 from tests.api_support import NOW, auth
+from tests.factories import frost_signal_for, open_alerts_for
 
 
 def test_health_is_public(env):
@@ -100,12 +101,9 @@ def test_reading_window_limits(env, api):
 
 
 def _alerts(db, farm_id):
-    with db.transaction() as s:
-        reconcile(s, farm_id, [
-            Signal("block:b7", AlertKind.FROST, RiskLevel.WARNING, "b7 cold", "b7"),
-            Signal("block:c2", AlertKind.FROST, RiskLevel.CRITICAL, "c2 colder", "c2"),
-            Signal("station:hilltop", AlertKind.STATION, RiskLevel.WARNING, "offline"),
-        ], NOW - timedelta(minutes=5))
+    station = Signal("station:hilltop", AlertKind.STATION, RiskLevel.WARNING, "offline")
+    open_alerts_for(db, farm_id, NOW - timedelta(minutes=5), frost_signal_for("b7", RiskLevel.WARNING),
+                    frost_signal_for("c2", RiskLevel.CRITICAL), station)
 
 
 def test_alert_listing_respects_blocks(env, db, api):

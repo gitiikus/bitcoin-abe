@@ -117,12 +117,7 @@ def record_stage(
     registry: TableRegistry = DEFAULT_TABLES,
 ) -> StageObservationRow:
     blk = block_row(session, farm_id, block)
-    table = registry.lookup(blk.crop, blk.variety)
-    try:
-        table.stage(stage)
-    except KeyError:
-        valid = ", ".join(s.code for s in table)
-        raise ValueError(f"{stage!r} is not a {blk.crop} stage; expected one of {valid}") from None
+    table = registry.require_stage(blk.crop, blk.variety, stage)
     if not 0.0 <= progress <= 1.0:
         raise ValueError("progress must be between 0 and 1")
     latest = latest_observation(session, blk.id)

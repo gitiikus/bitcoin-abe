@@ -46,3 +46,14 @@ def report_equipment(
         lo, hi = _span(start, end, ZoneInfo(f.timezone))
         rows = equipment_use(s, f.id, lo, hi, now())
     typer.echo(usage_csv(rows, Prices.from_settings(state.settings)), nl=False)
+
+
+@report_app.command("damage")
+def report_damage(farm: str) -> None:
+    """Bud cutting results next to what the tables predicted for that night."""
+    from budline.damage import farm_comparisons
+    from budline.reports import damage_csv
+
+    with state.db.transaction() as s:
+        rows = farm_comparisons(s, farm_by_name(s, farm).id)
+    typer.echo(damage_csv(rows), nl=False)

@@ -4,14 +4,14 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
-from budline.alerts import AlertKind, Signal, due_escalations, reconcile
+from budline.alerts import due_escalations, reconcile
 from budline.alerts.channels import DeliveryFailed, Webhook, transports_from_settings
 from budline.alerts.messages import Formatter, alert_text, level_word, summary, webhook_body
 from budline.api.routers.hooks import signature
 from budline.config import Settings
 from budline.db.models import DeliveryRow
 from budline.engine import RiskLevel
-from tests.factories import farm_with_contacts
+from tests.factories import farm_with_contacts, frost_signal_for
 
 T0 = datetime(2025, 4, 13, 9, 0, tzinfo=UTC)
 FROST = {"canopy_c": -1.9, "t10_c": -2.2, "stage": "full bloom", "projected_c": -3.1, "starts": ["wm-3", "z7a"]}
@@ -66,7 +66,7 @@ def farm(db):
 
 def test_each_contact_gets_their_own_rendering(db, farm):
     with db.transaction() as s:
-        reconcile(s, farm, [Signal("block:b7", AlertKind.FROST, RiskLevel.WARNING, "x", "b7", facts=FROST)], T0)
+        reconcile(s, farm, [frost_signal_for("b7", RiskLevel.WARNING, FROST)], T0)
         bodies = {d.channel: d.body for d in s.scalars(select(DeliveryRow))}
     assert bodies["sms"].startswith("AVISO block:b7: copa 29F")
     assert json.loads(bodies["webhook"])["kind"] == "frost"
@@ -76,7 +76,7 @@ def test_escalation_reuses_stored_facts(db, farm):
     from datetime import timedelta
 
     with db.transaction() as s:
-        reconcile(s, farm, [Signal("block:b7", AlertKind.FROST, RiskLevel.WARNING, "x", "b7", facts=FROST)], T0)
+        reconcile(s, farm, [frost_signal_for("b7", RiskLevel.WARNING, FROST)], T0)
         out = due_escalations(s, farm, T0 + timedelta(minutes=15))
         mail = [d for d in out[0].queued if d.channel == "email"][0]
     assert "low may reach -3.1C" in mail.body

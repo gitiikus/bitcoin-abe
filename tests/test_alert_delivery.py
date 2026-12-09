@@ -3,7 +3,7 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 from sqlalchemy import select
 
-from budline.alerts import AlertKind, Signal, reconcile
+from budline.alerts import reconcile
 from budline.alerts.channels import DeliveryFailed, Recorder, SmsGateway, transports_from_settings
 from budline.alerts.sender import QuietHours, SendPolicy, handle_inbound_sms, send_due
 from budline.config import Settings
@@ -11,7 +11,7 @@ from budline.db.models import AlertRow, DeliveryRow
 from budline.engine import RiskLevel
 from budline.jobs import Worker, enqueue
 from budline.jobs.handlers import SEND_DELIVERIES, build_registry
-from tests.factories import farm_with_contacts
+from tests.factories import farm_with_contacts, frost_signal_for, open_alerts_for
 
 T0 = datetime(2025, 4, 13, 9, 0, tzinfo=UTC)
 
@@ -24,9 +24,7 @@ def farm(db):
 
 
 def open_alert(db, farm, level=RiskLevel.WARNING, at=T0):
-    with db.transaction() as s:
-        out = reconcile(s, farm, [Signal("block:b7", AlertKind.FROST, level, "canopy -1.9C", "b7")], at)
-        return out[0].alert.id
+    return open_alerts_for(db, farm, at, frost_signal_for("b7", level))[0]
 
 
 def statuses(db):
@@ -118,7 +116,7 @@ def test_per_address_rate_limit(db, farm):
     policy = SendPolicy(per_address_limit=1)
     with db.transaction() as s:
         send_due(s, T0, {"sms": sms}, policy)
-        reconcile(s, farm, [Signal("block:b8", AlertKind.FROST, RiskLevel.WARNING, "x", "b8")], T0)
+        reconcile(s, farm, [frost_signal_for("b8", RiskLevel.WARNING)], T0)
         report = send_due(s, T0 + timedelta(minutes=1), {"sms": sms}, policy)
         assert report.deferred == 1
         assert len(sms.sent) == 1

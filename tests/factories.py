@@ -88,3 +88,17 @@ MORNING_8 = datetime(2025, 4, 12, 8, 0, tzinfo=UTC)
 def tower_reading(minutes: float, temp: float | None, station: str = "nw-tower", start: datetime = MORNING_8, **kw):
     """A reading for the fixture farm's tower station, minutes after start."""
     return Reading(station, start + timedelta(minutes=minutes), air_temp_c=temp, **kw)
+
+
+def frost_signal_for(block: str, level, facts: dict | None = None, summary: str = "cold"):
+    from budline.alerts import AlertKind, Signal
+
+    return Signal(f"block:{block}", AlertKind.FROST, level, summary, block, facts=facts or {})
+
+
+def open_alerts_for(db, farm_id: int, at: datetime, *signals) -> list[int]:
+    """Reconcile the given signals once and hand back the ids of the alerts they opened, in order."""
+    from budline.alerts import reconcile
+
+    with db.transaction() as s:
+        return [o.alert.id for o in reconcile(s, farm_id, list(signals), at)]

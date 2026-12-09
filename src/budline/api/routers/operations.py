@@ -2,13 +2,19 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query, status
 
 from budline import commands
 from budline import operations as ops
 from budline.api.deps import NowDep, PrincipalDep, SessionDep
 from budline.api.routers.common import require_block
-from budline.api.schemas import CommandIn, CommandOut, RunOut, ServiceIn, StageIn, StageOut, StopIn
+from budline.api.schemas import (
+    CommandIn,
+    CommandOut,
+    RunOut,
+    ServiceIn,
+    StopIn,
+)
 from budline.auth import Action
 from budline.db.models import EquipmentRunRow
 
@@ -58,26 +64,6 @@ def runs(
     return [_run_out(code, run) for code, run in ops.runs_for_block(session, farm_id, block, start_at)]
 
 
-@router.post("/stages", response_model=StageOut, status_code=status.HTTP_201_CREATED)
-def add_stage(farm_id: int, block: str, body: StageIn, session: SessionDep, principal: PrincipalDep, now: NowDep):
-    require_block(session, principal, farm_id, block, Action.RECORD_STAGE)
-    observed = body.observed_at or now
-    if observed > now + timedelta(minutes=5):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "observation is in the future")
-    try:
-        return ops.record_stage(
-            session, farm_id, block, body.stage, body.progress, observed, principal.label, body.note
-        )
-    except ValueError as exc:
-        if isinstance(exc, ops.Conflict):
-            raise
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
-
-
-@router.get("/stages", response_model=list[StageOut])
-def stages(farm_id: int, block: str, session: SessionDep, principal: PrincipalDep):
-    require_block(session, principal, farm_id, block, Action.VIEW)
-    return ops.stage_history(session, farm_id, block)
 
 
 

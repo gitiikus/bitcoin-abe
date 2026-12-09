@@ -2,47 +2,76 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
+from typing import Any
 
 from budline.reports.equipment_use import Prices, Usage
 from budline.reports.frost_events import FrostEvent
+
+Column = tuple[str, Callable[[Any], Any]]
 
 
 def _rounded(v: float | None, digits: int = 2) -> str:
     return "" if v is None else f"{v:.{digits}f}"
 
 
-def events_csv(events: Iterable[FrostEvent], tz=None) -> str:
+def to_csv(rows: Iterable[Any], columns: Sequence[Column]) -> str:
+    """One header line from the column names, then one line per row from the getters."""
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
-    w.writerow(["block", "started", "ended", "hours", "peak", "min_canopy_c", "min_margin_c",
-                "longest_below_t10_min", "equipment_started"])
-    for e in events:
-        started = e.started_at.astimezone(tz) if tz else e.started_at
-        ended = e.ended_at.astimezone(tz) if tz else e.ended_at
-        w.writerow([
-            e.block,
-            started.isoformat(timespec="minutes"),
-            ended.isoformat(timespec="minutes"),
-            _rounded(e.duration.total_seconds() / 3600.0, 1),
-            e.peak_level.label,
-            _rounded(e.min_canopy_c, 1),
-            _rounded(e.min_margin_c, 1),
-            e.longest_below_t10_min,
-            " ".join(sorted(e.equipment_started)),
-        ])
+    w.writerow([name for name, _ in columns])
+    for row in rows:
+        w.writerow([get(row) for _, get in columns])
     return buf.getvalue()
+
+
+def _local(tz):
+    def fmt(dt):
+        return (dt.astimezone(tz) if tz else dt).isoformat(timespec="minutes")
+
+    return fmt
+
+
+def events_csv(events: Iterable[FrostEvent], tz=None) -> str:
+    when = _local(tz)
+    return to_csv(events, [
+        ("block", lambda e: e.block),
+        ("started", lambda e: when(e.started_at)),
+        ("ended", lambda e: when(e.ended_at)),
+        ("hours", lambda e: _rounded(e.duration.total_seconds() / 3600.0, 1)),
+        ("peak", lambda e: e.peak_level.label),
+        ("min_canopy_c", lambda e: _rounded(e.min_canopy_c, 1)),
+        ("min_margin_c", lambda e: _rounded(e.min_margin_c, 1)),
+        ("longest_below_t10_min", lambda e: e.longest_below_t10_min),
+        ("equipment_started", lambda e: " ".join(sorted(e.equipment_started))),
+    ])
 
 
 def usage_csv(rows: Iterable[Usage], prices: Prices | None = None) -> str:
     prices = prices or Prices()
-    buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\n")
-    w.writerow(["block", "equipment", "kind", "runs", "hours", "fuel", "fuel_unit", "kwh", "water_m3", "cost",
-                "still_running"])
-    for u in rows:
-        w.writerow([
-            u.block, u.equipment, u.kind, u.runs, _rounded(u.hours), _rounded(u.fuel, 1), u.fuel_unit,
-            _rounded(u.kwh, 1), _rounded(u.water_m3, 1), _rounded(u.cost(prices)), "yes" if u.still_running else "",
-        ])
-    return buf.getvalue()
+    return to_csv(rows, [
+        ("block", lambda u: u.block),
+        ("equipment", lambda u: u.equipment),
+        ("kind", lambda u: u.kind),
+        ("runs", lambda u: u.runs),
+        ("hours", lambda u: _rounded(u.hours)),
+        ("fuel", lambda u: _rounded(u.fuel, 1)),
+        ("fuel_unit", lambda u: u.fuel_unit),
+        ("kwh", lambda u: _rounded(u.kwh, 1)),
+        ("water_m3", lambda u: _rounded(u.water_m3, 1)),
+        ("cost", lambda u: _rounded(u.cost(prices))),
+        ("still_running", lambda u: "yes" if u.still_running else ""),
+    ])
+
+
+def damage_csv(rows: Iterable[tuple[str, Any]]) -> str:
+    """rows are (block code, damage.Comparison) pairs."""
+    return to_csv(rows, [
+        ("block", lambda r: r[0]),
+        ("night_of", lambda r: r[1].night_of.isoformat()),
+        ("stage", lambda r: r[1].stage),
+        ("min_canopy_c", lambda r: _rounded(r[1].min_canopy_c, 1)),
+        ("expected_kill", lambda r: _rounded(r[1].expected_kill)),
+        ("observed_kill", lambda r: _rounded(r[1].observed_kill)),
+        ("buds_cut", lambda r: r[1].buds_cut),
+    ])

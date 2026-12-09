@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from budline import operations as ops
-from budline.alerts import AlertKind, Signal, acknowledge, reconcile
+from budline.alerts import acknowledge
 from budline.alerts.channels import Recorder
 from budline.alerts.messages import Formatter
 from budline.alerts.sender import QuietHours, SendPolicy, send_due
@@ -15,6 +15,7 @@ from budline.jobs.handlers import NIGHT_DIGEST, build_registry
 from budline.jobs.scheduler import Scheduler, Task
 from budline.reports.digest import build_digest, queue_digest, render_digest
 from budline.solar import Night
+from tests.factories import frost_signal_for, open_alerts_for
 
 NIGHT = Night(date(2025, 4, 12), datetime(2025, 4, 13, 2, 45, tzinfo=UTC), datetime(2025, 4, 13, 13, 18, tzinfo=UTC))
 MORNING = datetime(2025, 4, 13, 14, 40, tzinfo=UTC)
@@ -37,13 +38,10 @@ def _cold_night(db, farm_id):
             )
         ops.start_run(s, ops.EquipmentRef(farm_id, "b7", "wm-3"), NIGHT.sunset + timedelta(hours=4), "ana")
         ops.stop_run(s, ops.EquipmentRef(farm_id, "b7", "wm-3"), NIGHT.sunrise - timedelta(minutes=18), "ana")
-        out = reconcile(
-            s,
-            farm_id,
-            [Signal("block:b7", AlertKind.FROST, RiskLevel.CRITICAL, "x", "b7")],
-            NIGHT.sunset + timedelta(hours=4, minutes=10),
-        )
-        acknowledge(s, out[0].alert.id, "ana", NIGHT.sunset + timedelta(hours=5))
+    (alert_id,) = open_alerts_for(db, farm_id, NIGHT.sunset + timedelta(hours=4, minutes=10),
+                                  frost_signal_for("b7", RiskLevel.CRITICAL))
+    with db.transaction() as s:
+        acknowledge(s, alert_id, "ana", NIGHT.sunset + timedelta(hours=5))
 
 
 def test_build_digest(farm_db):
