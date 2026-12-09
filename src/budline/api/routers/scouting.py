@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException, status
 
-from budline import damage
+from budline import damage, stage_check
 from budline import operations as ops
 from budline.api.deps import NowDep, PrincipalDep, SessionDep
 from budline.api.routers.common import require_block
@@ -60,3 +60,20 @@ def damage_report(farm_id: int, block: str, session: SessionDep, principal: Prin
         shift_c=shift.shift_c if shift else None,
         verdict=shift.describe if shift else None,
     )
+
+
+@router.get("/phenology")
+def phenology_check(farm_id: int, block: str, session: SessionDep, principal: PrincipalDep):
+    """How the degree-day model compares with this block's scouting history."""
+    require_block(session, principal, farm_id, block, Action.VIEW)
+    result = stage_check.check_block(session, ops.block_row(session, farm_id, block))
+    return {
+        "block": result.block,
+        "station": result.station,
+        "mean_stages_off": result.mean_off,
+        "verdict": result.verdict,
+        "observations": [
+            {"observed_on": m.observed_on, "scouted": m.scouted, "modelled": m.modelled, "stages_off": m.stages_off}
+            for m in result.misses
+        ],
+    }

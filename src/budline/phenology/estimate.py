@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from datetime import date
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
 
 from budline.phenology.degree_days import (
-    APPLE_RED_DELICIOUS_F,
     DailyExtremes,
     DegreeDayModel,
     PhenologyModel,
@@ -13,24 +13,101 @@ from budline.phenology.degree_days import (
     fahrenheit_milestones,
     stage_from_gdd,
 )
+from budline.phenology.tables import crop_key
+
+APPLE_RED_DELICIOUS_F = (
+    ("silver_tip", 41),
+    ("green_tip", 76),
+    ("half_inch_green", 108),
+    ("tight_cluster", 167),
+    ("first_pink", 213),
+    ("full_pink", 241),
+    ("first_bloom", 272),
+    ("full_bloom", 332),
+    ("post_bloom", 392),
+)
 
 BASE_43F = round((43 - 32) * 5 / 9, 2)
+BASE_41F = round((41 - 32) * 5 / 9, 2)
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """Degree-day milestones for one crop, as published in Fahrenheit degree days.
+
+    These are regional starting points. Scouted stages anchor the model each
+    season, so a few days' bias here is corrected the first time someone
+    walks the block.
+    """
+
+    crop: str
+    base_c: float
+    milestones_f: tuple[tuple[str, float], ...]
+    chill_hours_needed: float = 0.0
+
+    def model(self, season: int, biofix: date | None = None) -> PhenologyModel:
+        return PhenologyModel(
+            crop=self.crop,
+            model=DegreeDayModel(base_c=self.base_c, biofix=biofix or date(season, 1, 1)),
+            milestones=fahrenheit_milestones(self.milestones_f),
+        )
+
+
+SPECS: dict[str, ModelSpec] = {
+    s.crop: s
+    for s in (
+        ModelSpec("apple", BASE_43F, tuple(APPLE_RED_DELICIOUS_F), chill_hours_needed=1000),
+        ModelSpec(
+            "pear",
+            BASE_41F,
+            (("scales_separate", 50), ("blossom_buds_exposed", 95), ("tight_cluster", 140), ("first_white", 190),
+             ("full_white", 225), ("first_bloom", 255), ("full_bloom", 300), ("post_bloom", 360)),
+            chill_hours_needed=900,
+        ),
+        ModelSpec(
+            "sweet_cherry",
+            BASE_41F,
+            (("first_swell", 40), ("side_green", 85), ("green_tip", 120), ("tight_cluster", 160),
+             ("open_cluster", 195), ("first_white", 230), ("first_bloom", 260), ("full_bloom", 310),
+             ("post_bloom", 370)),
+            chill_hours_needed=1100,
+        ),
+        ModelSpec(
+            "peach",
+            BASE_43F,
+            (("first_swell", 35), ("calyx_green", 80), ("calyx_red", 125), ("first_pink", 175), ("first_bloom", 215),
+             ("full_bloom", 260), ("post_bloom", 320)),
+            chill_hours_needed=750,
+        ),
+    )
+}
 
 
 def apple_model(season: int) -> PhenologyModel:
-    return PhenologyModel(
-        crop="apple",
-        model=DegreeDayModel(base_c=BASE_43F, biofix=date(season, 1, 1)),
-        milestones=fahrenheit_milestones(APPLE_RED_DELICIOUS_F),
-    )
+    return SPECS["apple"].model(season)
 
 
-MODELS: dict[str, Callable[[int], PhenologyModel]] = {"apple": apple_model}
+ALIASES = {"cherry": "sweet_cherry", "nectarine": "peach"}
 
 
-def model_for(crop: str, season: int) -> PhenologyModel | None:
-    factory = MODELS.get(crop.strip().lower())
-    return factory(season) if factory else None
+def spec_for(crop: str) -> ModelSpec | None:
+    key = crop_key(crop)
+    return SPECS.get(ALIASES.get(key, key))
+
+
+def model_for(crop: str, season: int, biofix: date | None = None) -> PhenologyModel | None:
+    spec = spec_for(crop)
+    return spec.model(season, biofix) if spec else None
+
+
+def chill_biofix(daily_chill: Sequence[tuple[date, float]], needed: float) -> date | None:
+    """The day after accumulated chill hours reach the crop's need; heat before that does not count."""
+    total = 0.0
+    for day, hours in sorted(daily_chill):
+        total += hours
+        if needed and total >= needed:
+            return day + timedelta(days=1)
+    return None
 
 
 def anchor_gdd(milestones: Sequence[StageMilestone], stage: str, progress: float) -> float | None:

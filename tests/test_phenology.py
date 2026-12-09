@@ -11,7 +11,6 @@ from budline.phenology import (
     known_crops,
 )
 from budline.phenology.degree_days import (
-    APPLE_RED_DELICIOUS_F,
     DailyExtremes,
     DegreeDayModel,
     Method,
@@ -21,7 +20,7 @@ from budline.phenology.degree_days import (
     single_sine,
     stage_from_gdd,
 )
-from budline.phenology.estimate import apple_model
+from budline.phenology.estimate import APPLE_RED_DELICIOUS_F, apple_model
 
 
 def test_known_crops_listed():

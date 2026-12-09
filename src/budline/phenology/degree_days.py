@@ -133,17 +133,6 @@ class PhenologyModel:
         return stage_from_gdd(self.milestones, self.model.total(days))
 
 
-APPLE_RED_DELICIOUS_F = [
-    ("silver_tip", 41),
-    ("green_tip", 76),
-    ("half_inch_green", 108),
-    ("tight_cluster", 167),
-    ("first_pink", 213),
-    ("full_pink", 241),
-    ("first_bloom", 272),
-    ("full_bloom", 332),
-    ("post_bloom", 392),
-]
 
 
 def fahrenheit_milestones(rows: Sequence[tuple[str, float]]) -> tuple[StageMilestone, ...]:

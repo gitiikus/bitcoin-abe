@@ -224,7 +224,7 @@ def test_payload_is_json_ready():
 
 @pytest.mark.parametrize(("night", "expected"), [(True, 1.0 - 0.6), (False, 1.0 + 0.65)])
 def test_height_adjusted(night, expected):
-    from budline.engine.evaluate import height_adjusted
+    from budline.engine import height_adjusted
 
     assert height_adjusted(1.0, 300.0, 200.0, night) == pytest.approx(expected)
 

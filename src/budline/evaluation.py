@@ -17,6 +17,7 @@ from budline.db.models import (
     EquipmentRunRow,
     FarmRow,
     ForecastSnapshotRow,
+    StationDayRow,
     StationRow,
 )
 from budline.engine import Assessment, Block, EvaluationContext, StageState, evaluate_block
@@ -24,7 +25,7 @@ from budline.forecast import HourlyPoint, Projection, SiteFormula, forecast_nigh
 from budline.forecast.history import formula_from_json
 from budline.operations import latest_observation
 from budline.phenology import DEFAULT_TABLES, TableRegistry
-from budline.phenology.estimate import anchored_estimate, model_for
+from budline.phenology.estimate import anchored_estimate, chill_biofix, spec_for
 from budline.rollups import daily_extremes
 from budline.solar import Night, latest_sunrise, night_for
 from budline.stations.series import Series
@@ -61,9 +62,16 @@ def current_stage(
     if now is None or tz is None or station_pk is None:
         return fallback
     today = now.astimezone(tz).date()
-    pm = model_for(block.crop, today.year)
-    if pm is None:
+    spec = spec_for(block.crop)
+    if spec is None:
         return fallback
+    chill = session.execute(
+        select(StationDayRow.day, StationDayRow.chill_hours).where(
+            StationDayRow.station_id == station_pk, StationDayRow.day >= date(today.year - 1, 9, 1),
+            StationDayRow.day < today,
+        )
+    ).all()
+    pm = spec.model(today.year, chill_biofix(chill, spec.chill_hours_needed))
     if obs is not None:
         first = obs.observed_at.astimezone(tz).date() + timedelta(days=1)
     else:

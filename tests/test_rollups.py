@@ -12,8 +12,8 @@ from budline.jobs import Worker, enqueue
 from budline.jobs.handlers import ROLLUP_DAYS, build_registry
 from budline.phenology import DEFAULT_TABLES
 from budline.phenology.chill import ChillTally, chill_hours, season_utah, utah_units
-from budline.phenology.degree_days import APPLE_RED_DELICIOUS_F, DailyExtremes, fahrenheit_milestones
-from budline.phenology.estimate import anchor_gdd, anchored_estimate, apple_model, model_for
+from budline.phenology.degree_days import DailyExtremes, fahrenheit_milestones
+from budline.phenology.estimate import APPLE_RED_DELICIOUS_F, anchor_gdd, anchored_estimate, apple_model, model_for
 from budline.rollups import daily_extremes, local_day_bounds, rollup_station, summarise_day
 from budline.stations import Reading
 from budline.stations.series import Series
@@ -108,9 +108,32 @@ def test_anchor_gdd_and_anchored_estimate():
     assert anchored_estimate(pm, "nope", 0, warm) is None
 
 
-def test_model_registry():
-    assert model_for("Apple", 2025).crop == "apple"
-    assert model_for("pear", 2025) is None
+@pytest.mark.parametrize(("crop", "key"), [("Apple", "apple"), ("pear", "pear"), ("Cherry", "sweet_cherry"),
+                                           ("nectarine", "peach")])
+def test_model_registry(crop, key):
+    assert model_for(crop, 2025).crop == key
+    assert model_for("kiwi", 2025) is None
+
+
+def test_every_model_stage_exists_in_its_table():
+    from budline.phenology import DEFAULT_TABLES
+    from budline.phenology.estimate import SPECS
+
+    for crop, spec in SPECS.items():
+        table = DEFAULT_TABLES.lookup(crop)
+        for stage, _ in spec.milestones_f:
+            table.stage(stage)
+        gdds = [g for _, g in spec.milestones_f]
+        assert gdds == sorted(gdds), crop
+
+
+def test_chill_biofix():
+    from budline.phenology.estimate import chill_biofix
+
+    days = [(date(2024, 11, 1) + timedelta(days=i), 10.0) for i in range(120)]
+    assert chill_biofix(days, 1000) == date(2025, 2, 9)
+    assert chill_biofix(days, 5000) is None
+    assert chill_biofix(days, 0) is None
 
 
 def _warm_days(db, farm_id, first, n, tmin=6.0, tmax=22.0):
@@ -165,11 +188,12 @@ def test_current_stage_falls_back_when_days_missing(farm_db, hillside_farm):
         assert plain.stage == "first_pink"
 
 
-def test_current_stage_for_crop_without_model(farm_db, hillside_farm):
+def test_cherry_block_uses_its_own_model(farm_db, hillside_farm):
     db, farm_id = farm_db
     station_pk = _warm_days(db, farm_id, date(2025, 1, 1), 102)
     now = datetime(2025, 4, 13, 10, tzinfo=UTC)
     with db.transaction() as s:
         c2 = s.scalar(select(BlockRow).where(BlockRow.code == "c2"))
         st = current_stage(s, c2.id, hillside_farm.blocks["c2"], DEFAULT_TABLES, now, PACIFIC, station_pk)
-        assert st.source == "default"
+        assert st.source == "model"
+        DEFAULT_TABLES.lookup("sweet_cherry").stage(st.stage)

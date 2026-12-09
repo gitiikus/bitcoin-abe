@@ -120,3 +120,22 @@ def backfill_cmd(farm: str, station: str, paths: list[Path], queue: Annotated[bo
                 rollup_station(s, st, tz, min(done.days), max(done.days))
             typer.echo(f"{path.name}: {done.totals.stored} stored over {len(done.days)} days, "
                        f"{done.totals.duplicates} already had, {done.totals.rejected} rejected")
+
+
+@app.command("phenology")
+def phenology(farm: str, block: str) -> None:
+    """Compare the degree-day model with what scouts actually found in a block."""
+    from budline import operations
+    from budline.stage_check import check_block
+
+    with state.db.transaction() as s:
+        f = farm_by_name(s, farm)
+        try:
+            result = check_block(s, operations.block_row(s, f.id, block))
+        except LookupError as exc:
+            raise typer.BadParameter(str(exc.args[0])) from None
+    for m in result.misses:
+        model = m.modelled or "no data"
+        off = "" if m.stages_off is None else f" ({m.stages_off:+d})"
+        typer.echo(f"{m.observed_on}  scouted {m.scouted:18} model {model}{off}")
+    typer.echo(result.verdict)
