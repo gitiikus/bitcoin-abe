@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import JSON, Boolean, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -20,6 +21,9 @@ class ContactRow(Base):
     min_level: Mapped[int] = mapped_column(Integer, default=2)
     blocks: Mapped[list[str]] = mapped_column(JSON, default=list)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    language: Mapped[str] = mapped_column(String(8), default="en")
+    units: Mapped[str] = mapped_column(String(1), default="C")
+    webhook_url: Mapped[str | None] = mapped_column(String(300))
 
 
 class AlertRow(Base):
@@ -40,6 +44,7 @@ class AlertRow(Base):
     resolved_at: Mapped[datetime | None]
     tier_notified: Mapped[int] = mapped_column(Integer, default=0)
     summary: Mapped[str] = mapped_column(Text, default="")
+    facts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
     deliveries: Mapped[list[DeliveryRow]] = relationship(back_populates="alert", cascade="all, delete-orphan")
 

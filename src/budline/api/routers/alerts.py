@@ -6,7 +6,7 @@ from sqlalchemy import select
 from budline.alerts import acknowledge
 from budline.api.deps import NowDep, PrincipalDep, SessionDep
 from budline.api.routers.common import block_of_subject, farm_for
-from budline.api.schemas import AlertOut
+from budline.api.schemas import AlertDetailOut, AlertOut
 from budline.auth import Action
 from budline.db.models import AlertRow
 
@@ -37,3 +37,24 @@ def ack_alert(alert_id: int, session: SessionDep, principal: PrincipalDep, now: 
         raise HTTPException(status.HTTP_404_NOT_FOUND, "alert not found")
     principal.require(Action.ACK_ALERT, alert.farm_id, block_of_subject(alert.subject))
     return AlertOut.model_validate(acknowledge(session, alert_id, principal.label, now))
+
+
+def _mask(address: str) -> str:
+    if "@" in address:
+        name, _, domain = address.partition("@")
+        return name[:1] + "***@" + domain
+    if address.startswith("http"):
+        return address.split("/", 3)[2] if address.count("/") >= 2 else address
+    return "***" + address[-4:]
+
+
+@router.get("/alerts/{alert_id}", response_model=AlertDetailOut)
+def alert_detail(alert_id: int, session: SessionDep, principal: PrincipalDep):
+    """One alert with who was paged. Addresses are masked below manager level."""
+    alert = session.get(AlertRow, alert_id)
+    if alert is None or not principal.can(Action.VIEW, alert.farm_id, block_of_subject(alert.subject)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "alert not found")
+    out = AlertDetailOut.model_validate(alert)
+    if not principal.can(Action.EDIT_CONTACTS, alert.farm_id):
+        out.deliveries = [d.model_copy(update={"address": _mask(d.address)}) for d in out.deliveries]
+    return out

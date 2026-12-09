@@ -92,7 +92,7 @@ def send_due(
     tz_cache: dict[int, ZoneInfo] = {}
     for d in due:
         alert: AlertRow = d.alert
-        if alert.acknowledged_at is not None and not d.body.startswith("CLEAR"):
+        if alert.acknowledged_at is not None and alert.resolved_at is None:
             d.status = "skipped"
             continue
         transport = transports.get(d.channel)

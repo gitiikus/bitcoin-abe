@@ -46,3 +46,22 @@ def test_migrated_schema_is_usable(tmp_path, hillside_farm):
         farm_id = sync_farm(s, hillside_farm).farm_id
     with db.transaction() as s:
         assert set(load_blocks(s, farm_id)) == {"b7", "c2"}
+
+
+def test_0007_backfills_existing_rows(tmp_path):
+    from sqlalchemy import text
+
+    db = fresh(tmp_path)
+    upgrade(db.engine, "0006")
+    with db.engine.begin() as conn:
+        conn.execute(text("INSERT INTO farms (name, timezone, lat, lon, created_at) VALUES ('F','UTC',1,1,:t)"),
+                     {"t": "2025-01-01 00:00:00"})
+        conn.execute(text("INSERT INTO contacts (farm_id, name, tier, min_level, blocks, active) "
+                          "VALUES (1, 'Ana', 1, 2, '[]', 1)"))
+        conn.execute(text("INSERT INTO alerts (farm_id, subject, kind, level, peak_level, opened_at, updated_at, "
+                          "tier_notified, summary) VALUES (1, 'block:a', 'frost', 2, 2, :t, :t, 1, 'x')"),
+                     {"t": "2025-01-01 00:00:00"})
+    upgrade(db.engine)
+    with db.engine.connect() as conn:
+        assert conn.execute(text("SELECT language, units FROM contacts")).one() == ("en", "C")
+        assert conn.execute(text("SELECT facts FROM alerts")).scalar() == "{}"

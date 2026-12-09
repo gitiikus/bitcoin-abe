@@ -5,7 +5,6 @@ from datetime import timedelta
 
 from budline.alerts import AlertKind, AlertPolicy, due_escalations, frost_signals, reconcile, station_signals
 from budline.alerts.channels import Transport
-from budline.alerts.messages import Formatter
 from budline.alerts.sender import SendPolicy, send_due
 from budline.evaluation import evaluate_farm
 from budline.jobs.handlers.common import SEND_DELIVERIES, changes, farm_of
@@ -23,8 +22,7 @@ def run_evaluate_farm(ctx: JobContext) -> dict:
     stale = timedelta(minutes=ctx.settings.stale_station_minutes)
     results = evaluate_farm(ctx.session, farm.id, ctx.now, stale_after=stale)
     assessments = [a for a, _ in results]
-    fmt = Formatter(ctx.settings.display_units)
-    outcomes = reconcile(ctx.session, farm.id, frost_signals(assessments, fmt), ctx.now, kinds=[AlertKind.FROST])
+    outcomes = reconcile(ctx.session, farm.id, frost_signals(assessments), ctx.now, kinds=[AlertKind.FROST])
     _kick_sender(ctx, outcomes)
     return {
         "blocks": len(results),

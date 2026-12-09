@@ -1,7 +1,4 @@
-import json
-import threading
 from datetime import UTC, datetime, time, timedelta
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from sqlalchemy import select
@@ -81,9 +78,11 @@ def test_non_retryable_failure(db, farm):
 def test_acknowledged_alert_skips_but_clear_still_goes(db, farm):
     alert_id = open_alert(db, farm)
     with db.transaction() as s:
-        s.get(AlertRow, alert_id).acknowledged_at = T0
-        for d in s.scalars(select(DeliveryRow)):
-            d.body = "CLEAR block:b7" if d.channel == "sms" else d.body
+        alert = s.get(AlertRow, alert_id)
+        alert.acknowledged_at = T0
+        for d in s.scalars(select(DeliveryRow).where(DeliveryRow.channel == "email")):
+            d.status = "skipped"
+        alert.resolved_at = T0
     with db.transaction() as s:
         assert send_due(s, T0, {"sms": Recorder("sms"), "email": Recorder("email")}).sent == 1
     assert statuses(db) == [("email", "skipped"), ("sms", "sent")]
@@ -147,46 +146,21 @@ def test_inbound_rejections(db, farm):
         assert "already cleared" in handle_inbound_sms(s, "5095550101", f"ACK {alert_id}", T0).reply
 
 
-class _Gateway(BaseHTTPRequestHandler):
-    calls: list = []
-    status = 200
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        _Gateway.calls.append((self.headers["Authorization"], body))
-        self.send_response(_Gateway.status)
-        self.end_headers()
-        self.wfile.write(json.dumps({"id": "msg-77"}).encode())
-
-    def log_message(self, *args):
-        pass
-
-
-@pytest.fixture
-def gateway():
-    server = HTTPServer(("127.0.0.1", 0), _Gateway)
-    _Gateway.calls = []
-    _Gateway.status = 200
-    t = threading.Thread(target=server.serve_forever, daemon=True)
-    t.start()
-    yield f"http://127.0.0.1:{server.server_port}/send"
-    server.shutdown()
-
-
-def test_sms_gateway_posts_json(gateway):
-    gw = SmsGateway(gateway, "k3y")
+def test_sms_gateway_posts_json(http_stub):
+    http_stub.reply = {"id": "msg-77"}
+    gw = SmsGateway(http_stub.url + "/send", "k3y")
     assert gw.send("+15095550101", "hello " * 100, "s") == "msg-77"
-    auth, body = _Gateway.calls[0]
-    assert auth == "Bearer k3y"
-    assert body["to"] == "+15095550101"
-    assert len(body["body"]) == gw.max_chars
+    call = http_stub.calls[0]
+    assert call.headers["authorization"] == "Bearer k3y"
+    assert call.json()["to"] == "+15095550101"
+    assert len(call.json()["body"]) == gw.max_chars
 
 
 @pytest.mark.parametrize(("code", "retry"), [(500, True), (429, True), (400, False)])
-def test_sms_gateway_errors(gateway, code, retry):
-    _Gateway.status = code
+def test_sms_gateway_errors(http_stub, code, retry):
+    http_stub.status = code
     with pytest.raises(DeliveryFailed) as exc:
-        SmsGateway(gateway, "k").send("+1", "x", "s")
+        SmsGateway(http_stub.url, "k").send("+1", "x", "s")
     assert exc.value.retry is retry
 
 

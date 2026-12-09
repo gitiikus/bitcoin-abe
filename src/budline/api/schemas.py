@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
+from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
@@ -178,6 +179,9 @@ class ContactIn(BaseModel):
     min_level: int = Field(2, ge=1, le=4)
     blocks: list[str] = []
     active: bool = True
+    language: Literal["en", "es"] = "en"
+    units: Literal["C", "F"] = "C"
+    webhook_url: str | None = Field(None, pattern=r"^https?://\S+$", max_length=300)
 
 
 class ContactOut(ContactIn):
@@ -215,3 +219,20 @@ class AuditOut(BaseModel):
     action: str
     target: str
     detail: dict
+
+
+class DeliveryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    channel: str
+    address: str
+    status: str
+    attempts: int
+    created_at: datetime
+    sent_at: datetime | None
+    error: str | None
+
+
+class AlertDetailOut(AlertOut):
+    facts: dict = {}
+    deliveries: list[DeliveryOut] = []

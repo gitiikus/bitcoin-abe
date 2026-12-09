@@ -129,3 +129,13 @@ def test_audit_scrubs_secrets(db):
     assert stored["password"] == "***"
     assert stored["nested"] == {"api_key": "***", "ok": 1}
     assert stored["when"].startswith("2025-04-12")
+
+
+def test_contact_language_units_and_webhook(env):
+    client, farm_id, p = env
+    body = {"name": "Ops", "webhook_url": "https://ops.example/frost", "language": "es", "units": "F"}
+    r = client.post(f"/farms/{farm_id}/contacts", json=body, headers=auth(p["manager"]))
+    assert r.status_code == 201
+    assert r.json()["language"] == "es"
+    bad = {"name": "x", "phone": "+15095550100", "language": "fr"}
+    assert client.post(f"/farms/{farm_id}/contacts", json=bad, headers=auth(p["manager"])).status_code == 422

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import smtplib
 import urllib.error
@@ -54,6 +56,32 @@ class SmsGateway:
 
 
 @dataclass
+class Webhook:
+    """POST the JSON body as-is, signed with HMAC-SHA256 in X-Budline-Signature."""
+
+    secret: str
+    timeout: float = 10.0
+    channel: str = "webhook"
+
+    def send(self, address: str, body: str, subject: str) -> str | None:
+        raw = body.encode()
+        sig = hmac.new(self.secret.encode(), raw, hashlib.sha256).hexdigest()
+        req = urllib.request.Request(
+            address,
+            data=raw,
+            method="POST",
+            headers={"Content-Type": "application/json", "X-Budline-Signature": sig, "X-Budline-Subject": subject},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return str(resp.status)
+        except urllib.error.HTTPError as exc:
+            raise DeliveryFailed(f"webhook said {exc.code}", retry=exc.code >= 500 or exc.code == 429) from None
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise DeliveryFailed(f"webhook unreachable: {exc}") from None
+
+
+@dataclass
 class SmtpMail:
     host: str
     port: int = 587
@@ -104,4 +132,6 @@ def transports_from_settings(alert_settings) -> dict[str, Transport]:
         out["sms"] = SmsGateway(alert_settings.sms_gateway_url, alert_settings.sms_api_key)
     if alert_settings.smtp_host:
         out["email"] = SmtpMail(alert_settings.smtp_host, alert_settings.smtp_port, alert_settings.smtp_from)
+    if alert_settings.webhook_secret:
+        out["webhook"] = Webhook(alert_settings.webhook_secret)
     return out

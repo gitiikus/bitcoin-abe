@@ -175,13 +175,14 @@ def test_station_signals():
 
 
 def test_fahrenheit_messages():
-    from budline.alerts.messages import Formatter, alert_text
+    from budline.alerts.messages import Formatter, alert_text, summary
 
     stations = {"st-a": trailing_series("st-a", [0.5, -1.9], upper_delta=2.5, rh=85)}
     a = evaluate_block(make_block(), StageState("full_bloom"), stations, EvaluationContext(FROST_NIGHT))
-    s = frost_signal(a, Formatter("F"))
-    assert "canopy 29F" in s.summary
-    assert "T10 28F" in s.summary
+    s = frost_signal(a)
+    text = summary("frost", s.facts, Formatter("F"))
+    assert "canopy 29F" in text
+    assert "T10 28F" in text
     assert Formatter("F").delta(1.0) == "+2F"
     assert Formatter().delta(-0.25) == "-0.2C"
-    assert alert_text(5, "block:b7", 4, "x").startswith("DAMAGE LIKELY block:b7")
+    assert alert_text(5, "block:b7", 4, "frost", {}).startswith("DAMAGE LIKELY block:b7")

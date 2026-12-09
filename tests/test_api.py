@@ -141,3 +141,32 @@ def test_app_refuses_prod_without_secret(db):
 
     with pytest.raises(RuntimeError, match="secret_key"):
         create_app(Settings(environment="prod"), db)
+
+
+def test_alert_detail_shows_deliveries_and_masks_for_operators(env, db):
+    from budline.db.models import ContactRow
+
+    client, farm_id, p = env
+    with db.transaction() as s:
+        s.add(ContactRow(farm_id=farm_id, name="Ana", phone="+15095550101", email="ana@example.org",
+                         webhook_url="https://ops.example.org/hook"))
+    _alerts(db, farm_id)
+    alerts = {a["subject"]: a["id"] for a in client.get(f"/farms/{farm_id}/alerts", headers=auth(p["owner"])).json()}
+    full = client.get(f"/alerts/{alerts['block:b7']}", headers=auth(p["owner"])).json()
+    assert full["facts"] == {}
+    assert {d["address"] for d in full["deliveries"]} == {
+        "+15095550101", "ana@example.org", "https://ops.example.org/hook"}
+    masked = client.get(f"/alerts/{alerts['block:b7']}", headers=auth(p["operator"])).json()
+    assert {d["address"] for d in masked["deliveries"]} == {"***0101", "a***@example.org", "ops.example.org"}
+    assert client.get(f"/alerts/{alerts['block:c2']}", headers=auth(p["operator"])).status_code == 404
+    assert client.get("/alerts/9999", headers=auth(p["owner"])).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("address", "masked"),
+    [("+15095550101", "***0101"), ("x@y.org", "x***@y.org"), ("https://a.b/c/d", "a.b"), ("http:", "http:")],
+)
+def test_mask(address, masked):
+    from budline.api.routers.alerts import _mask
+
+    assert _mask(address) == masked

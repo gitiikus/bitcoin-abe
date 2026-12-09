@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from budline import audit
-from budline.alerts.messages import alert_text
+from budline.alerts.messages import Formatter, alert_text, webhook_body
 from budline.db.models import AlertRow, ContactRow, DeliveryRow
 from budline.engine import RiskLevel
 
@@ -40,6 +40,7 @@ class Signal:
     level: RiskLevel
     summary: str
     block: str | None = None
+    facts: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -82,6 +83,7 @@ def apply_signal(
             opened_at=now,
             updated_at=now,
             summary=sig.summary,
+            facts=sig.facts,
         )
         session.add(row)
         session.flush()
@@ -92,6 +94,8 @@ def apply_signal(
     previous = existing.level
     existing.updated_at = now
     existing.summary = sig.summary
+    if sig.facts:
+        existing.facts = sig.facts
     if sig.level < policy.calm_below:
         existing.calm_since = existing.calm_since or now
         if now - existing.calm_since >= policy.resolve_after:
@@ -181,6 +185,16 @@ def contacts_for(session: Session, farm_id: int, tier: int, level: int, block: s
     return out
 
 
+CHANNELS = (("sms", "phone"), ("email", "email"), ("webhook", "webhook_url"))
+
+
+def _body(alert: AlertRow, channel: str, contact: ContactRow, facts: dict, resolved: bool) -> str:
+    if channel == "webhook":
+        return webhook_body(alert.id, alert.subject, alert.kind, alert.level, facts, resolved)
+    fmt = Formatter(contact.units or "C")
+    return alert_text(alert.id, alert.subject, alert.level, alert.kind, facts, resolved, fmt, contact.language)
+
+
 def notify(
     session: Session,
     alert: AlertRow,
@@ -189,10 +203,11 @@ def notify(
     tier: int,
     resolved: bool = False,
 ) -> list[DeliveryRow]:
-    body = alert_text(alert.id, alert.subject, alert.level, sig.summary, resolved)
+    facts = sig.facts or alert.facts or {}
     queued = []
     for c in contacts_for(session, alert.farm_id, tier, alert.peak_level if resolved else alert.level, sig.block):
-        for channel, address in (("sms", c.phone), ("email", c.email)):
+        for channel, attr in CHANNELS:
+            address = getattr(c, attr)
             if not address:
                 continue
             d = DeliveryRow(
@@ -200,7 +215,7 @@ def notify(
                 contact_id=c.id,
                 channel=channel,
                 address=address,
-                body=body,
+                body=_body(alert, channel, c, facts, resolved),
                 next_attempt_at=now,
                 created_at=now,
             )
@@ -221,7 +236,7 @@ def due_escalations(session: Session, farm_id: int, now: datetime, policy: Alert
         if now - last_sent < policy.escalate_after:
             continue
         next_tier = row.tier_notified + 1
-        sig = Signal(row.subject, AlertKind(row.kind), RiskLevel(row.level), row.summary)
+        sig = Signal(row.subject, AlertKind(row.kind), RiskLevel(row.level), row.summary, facts=row.facts or {})
         queued = notify(session, row, sig, now, next_tier)
         if queued:
             out.append(Outcome(row, Change.ESCALATED, queued))

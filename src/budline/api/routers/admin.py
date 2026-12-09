@@ -34,8 +34,8 @@ def list_contacts(farm_id: int, session: SessionDep, principal: PrincipalDep):
 @router.post("/contacts", response_model=ContactOut, status_code=status.HTTP_201_CREATED)
 def add_contact(farm_id: int, body: ContactIn, session: SessionDep, principal: PrincipalDep, now: NowDep):
     farm_for(session, principal, farm_id, Action.EDIT_CONTACTS)
-    if not body.phone and not body.email:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "a contact needs a phone or an email")
+    if not (body.phone or body.email or body.webhook_url):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "a contact needs a phone, email or webhook")
     row = ContactRow(farm_id=farm_id, **body.model_dump())
     session.add(row)
     session.flush()
