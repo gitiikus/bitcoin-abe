@@ -32,4 +32,4 @@ def farm_db(db, hillside_farm):
     return db, farm_id
 
 
-pytest_plugins = ["tests.api_support", "tests.http_stub"]
+pytest_plugins = ["tests.api_support", "tests.cli_support", "tests.http_stub"]

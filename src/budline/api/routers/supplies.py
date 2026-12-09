@@ -1,35 +1,18 @@
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Literal
-
 from fastapi import APIRouter, HTTPException, status
-from pydantic import AwareDatetime, BaseModel, Field
 
 from budline import inventory
 from budline.api.deps import NowDep, PrincipalDep, SessionDep
 from budline.api.routers.common import farm_for
+from budline.api.schemas import EventIn, LevelOut
 from budline.auth import Action
 
 router = APIRouter(prefix="/farms/{farm_id}/supplies", tags=["supplies"])
 
 
-class LevelOut(BaseModel):
-    code: str
-    kind: str
-    unit: str
-    capacity: float
-    on_hand: float
-    pct: float
-    low: bool
-    counted_at: datetime | None
 
 
-class EventIn(BaseModel):
-    kind: Literal["count", "delivery", "draw"]
-    amount: float = Field(ge=0)
-    at: AwareDatetime | None = None
-    note: str | None = Field(None, max_length=200)
 
 
 @router.get("", response_model=list[LevelOut])

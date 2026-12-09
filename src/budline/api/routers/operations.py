@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field
 
 from budline import commands
 from budline import operations as ops
 from budline.api.deps import NowDep, PrincipalDep, SessionDep
 from budline.api.routers.common import farm_for
-from budline.api.schemas import RunOut, ServiceIn, StageIn, StageOut, StopIn
+from budline.api.schemas import CommandIn, CommandOut, RunOut, ServiceIn, StageIn, StageOut, StopIn
 from budline.auth import Action
 from budline.db.models import EquipmentRunRow
 
@@ -89,21 +87,8 @@ def stages(farm_id: int, block: str, session: SessionDep, principal: PrincipalDe
     return ops.stage_history(session, farm_id, block)
 
 
-class CommandIn(BaseModel):
-    action: Literal["start", "stop"]
-    reason: str | None = Field(None, max_length=200)
 
 
-class CommandOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    action: str
-    status: str
-    requested_by: str
-    requested_at: datetime
-    expires_at: datetime
-    reason: str | None
 
 
 @router.post("/equipment/{code}/command", response_model=CommandOut, status_code=status.HTTP_201_CREATED)

@@ -242,3 +242,88 @@ class DeliveryOut(BaseModel):
 class AlertDetailOut(AlertOut):
     facts: dict = {}
     deliveries: list[DeliveryOut] = []
+
+
+class TelemetryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reported_at: AwareDatetime
+    running: bool
+    rpm: float | None = Field(None, ge=0, le=5000)
+    fuel_pct: float | None = Field(None, ge=0, le=100)
+    engine_temp_c: float | None = Field(None, ge=-40, le=200)
+    pressure_kpa: float | None = Field(None, ge=0, le=2000)
+    fault: str | None = Field(None, max_length=80)
+
+
+class TelemetryBatch(BaseModel):
+    reports: list[TelemetryIn] = Field(min_length=1, max_length=500)
+
+
+class TelemetryOut(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    stored: int
+    out_of_order: int
+    run: str
+    notes: list[str]
+
+
+class PendingCommand(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    action: str
+    expires_at: datetime
+
+
+class AckIn(BaseModel):
+    ok: bool
+    detail: str | None = Field(None, max_length=200)
+
+
+class CommandIn(BaseModel):
+    action: Literal["start", "stop"]
+    reason: str | None = Field(None, max_length=200)
+
+
+class CommandOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    action: str
+    status: str
+    requested_by: str
+    requested_at: datetime
+    expires_at: datetime
+    reason: str | None
+
+
+class LevelOut(BaseModel):
+    code: str
+    kind: str
+    unit: str
+    capacity: float
+    on_hand: float
+    pct: float
+    low: bool
+    counted_at: datetime | None
+
+
+class EventIn(BaseModel):
+    kind: Literal["count", "delivery", "draw"]
+    amount: float = Field(ge=0)
+    at: AwareDatetime | None = None
+    note: str | None = Field(None, max_length=200)
+
+
+class SuggestionOut(BaseModel):
+    probe: str
+    reference: str
+    nights: int
+    pairs: int
+    mean_c: float
+    cold_hours_mean_c: float
+    sd_c: float
+    suggested_c: float
+    confident: bool

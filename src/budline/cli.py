@@ -306,6 +306,28 @@ def report_equipment(
     typer.echo(usage_csv(rows, Prices.from_settings(state.settings)), nl=False)
 
 
+@app.command("offset")
+def offset(
+    farm: str,
+    probe: str,
+    reference: str,
+    days: Annotated[int, typer.Option(min=3, max=90)] = 21,
+) -> None:
+    """Compare a temporary logger in a block with the reference station and suggest a cold offset."""
+    from budline.offsets import describe, suggest_from_db
+
+    with state.db.transaction() as s:
+        f = _farm(s, farm)
+        try:
+            found = suggest_from_db(s, f, probe, reference, now(), days)
+        except LookupError as exc:
+            raise typer.BadParameter(str(exc.args[0])) from None
+    if found is None:
+        typer.echo("not enough calm night readings from both stations yet")
+        raise typer.Exit(1)
+    typer.echo(describe(found))
+
+
 @app.command("jobs")
 def jobs_status() -> None:
     """Queue counts by status, oldest waiting job first."""
