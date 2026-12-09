@@ -46,6 +46,7 @@ def test_first_tick_enqueues_everything_due(db, farm):
         f"rollup:{farm}",
         "send",
         f"stations:{farm}",
+        f"supplies:{farm}",
     ]
 
 
@@ -102,7 +103,7 @@ def test_task_without_interval_is_skipped():
 def test_scheduled_jobs_run(db, farm):
     tick(db, Scheduler(DEFAULT_TASKS), NIGHT)
     w = Worker(db, build_registry(), clock=lambda: NIGHT)
-    assert w.drain() == 7
+    assert w.drain() == 8
     with db.transaction() as s:
         assert {j.status for j in s.scalars(select(JobRow))} == {"done"}
 

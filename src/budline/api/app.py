@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from budline import __version__
-from budline.api.routers import admin, alerts, controllers, farms, hooks, operations, readings, reports
+from budline.api.routers import admin, alerts, controllers, farms, hooks, operations, readings, reports, supplies
 from budline.auth import Forbidden
 from budline.config import Settings, get_settings
 from budline.db import Database
@@ -52,4 +52,5 @@ def create_app(
     app.include_router(reports.router)
     app.include_router(admin.router)
     app.include_router(controllers.router)
+    app.include_router(supplies.router)
     return app

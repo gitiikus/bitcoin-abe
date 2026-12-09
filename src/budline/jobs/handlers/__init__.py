@@ -10,6 +10,7 @@ from budline.jobs.handlers.alerting import (
     run_escalations,
     run_evaluate_farm,
     run_station_check,
+    run_supply_check,
 )
 from budline.jobs.handlers.common import (
     EQUIPMENT_CHECK,
@@ -22,6 +23,7 @@ from budline.jobs.handlers.common import (
     ROLLUP_DAYS,
     SEND_DELIVERIES,
     STATION_CHECK,
+    SUPPLY_CHECK,
 )
 from budline.jobs.handlers.digest import run_night_digest
 from budline.jobs.handlers.forecast import run_fetch_forecast
@@ -43,6 +45,7 @@ def build_registry(transports: dict[str, Transport] | None = None, send_policy: 
     reg.register(FETCH_FORECAST)(run_fetch_forecast)
     reg.register(NIGHT_DIGEST)(run_night_digest)
     reg.register(EQUIPMENT_CHECK)(run_equipment_check)
+    reg.register(SUPPLY_CHECK)(run_supply_check)
     return reg
 
 
@@ -62,5 +65,6 @@ __all__ = [
     "ROLLUP_DAYS",
     "SEND_DELIVERIES",
     "STATION_CHECK",
+    "SUPPLY_CHECK",
     "build_registry",
 ]

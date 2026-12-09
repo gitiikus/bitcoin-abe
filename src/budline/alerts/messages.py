@@ -48,6 +48,7 @@ PHRASES = {
         "engine": "engine {t}",
         "fault": "fault {f}",
         "quiet_controller": "no report for {m} min while running",
+        "supply": "{s} down to {n} {u} ({p}%)",
     },
     "es": {
         "canopy": "copa {t}",
@@ -64,6 +65,7 @@ PHRASES = {
         "engine": "motor {t}",
         "fault": "falla {f}",
         "quiet_controller": "sin reporte hace {m} min y encendido",
+        "supply": "{s} bajó a {n} {u} ({p}%)",
     },
 }
 
@@ -94,26 +96,35 @@ def station_facts(h: StationHealth) -> dict[str, Any]:
     }
 
 
-def summary(kind: str, facts: Mapping[str, Any], fmt: Formatter = CELSIUS, lang: str = "en") -> str:
-    p = PHRASES[supported(lang)]
-    parts: list[str] = []
-    if kind == "equipment":
-        if facts.get("fault"):
-            parts.append(p["fault"].format(f=facts["fault"]))
-        if facts.get("fuel_pct") is not None:
-            parts.append(p["fuel"].format(p=f"{facts['fuel_pct']:.0f}"))
-        if facts.get("engine_temp_c") is not None:
-            parts.append(p["engine"].format(t=fmt.temp(facts["engine_temp_c"])))
-        if facts.get("silent_min") is not None:
-            parts.append(p["quiet_controller"].format(m=facts["silent_min"]))
-        return "; ".join(parts)
-    if kind == "station":
-        parts.append(p["status"].get(facts.get("status"), facts.get("status", "")))
-        if facts.get("minutes_silent") is not None:
-            parts.append(p["silent"].format(m=facts["minutes_silent"]))
-        if facts.get("battery_v") is not None:
-            parts.append(p["battery"].format(v=f"{facts['battery_v']:.1f}"))
-        return ", ".join(parts)
+def _supply(p: dict, facts: Mapping[str, Any], fmt: Formatter) -> list[str]:
+    on_hand = f"{facts.get('on_hand', 0):.0f}"
+    return [p["supply"].format(s=facts.get("supply"), n=on_hand, u=facts.get("unit", ""), p=facts.get("pct", 0))]
+
+
+def _equipment(p: dict, facts: Mapping[str, Any], fmt: Formatter) -> list[str]:
+    parts = []
+    if facts.get("fault"):
+        parts.append(p["fault"].format(f=facts["fault"]))
+    if facts.get("fuel_pct") is not None:
+        parts.append(p["fuel"].format(p=f"{facts['fuel_pct']:.0f}"))
+    if facts.get("engine_temp_c") is not None:
+        parts.append(p["engine"].format(t=fmt.temp(facts["engine_temp_c"])))
+    if facts.get("silent_min") is not None:
+        parts.append(p["quiet_controller"].format(m=facts["silent_min"]))
+    return parts
+
+
+def _station(p: dict, facts: Mapping[str, Any], fmt: Formatter) -> list[str]:
+    parts = [p["status"].get(facts.get("status"), facts.get("status", ""))]
+    if facts.get("minutes_silent") is not None:
+        parts.append(p["silent"].format(m=facts["minutes_silent"]))
+    if facts.get("battery_v") is not None:
+        parts.append(p["battery"].format(v=f"{facts['battery_v']:.1f}"))
+    return parts
+
+
+def _frost(p: dict, facts: Mapping[str, Any], fmt: Formatter) -> list[str]:
+    parts = []
     if facts.get("canopy_c") is not None:
         parts.append(p["canopy"].format(t=fmt.temp(facts["canopy_c"])))
     if facts.get("t10_c") is not None:
@@ -123,7 +134,16 @@ def summary(kind: str, facts: Mapping[str, Any], fmt: Formatter = CELSIUS, lang:
         parts.append(p["low"].format(t=fmt.temp(facts["projected_c"])))
     if facts.get("starts"):
         parts.append(p["start"].format(items=", ".join(facts["starts"])))
-    return "; ".join(parts)
+    return parts
+
+
+RENDERERS = {"frost": (_frost, "; "), "station": (_station, ", "), "equipment": (_equipment, "; "),
+             "supply": (_supply, "; ")}
+
+
+def summary(kind: str, facts: Mapping[str, Any], fmt: Formatter = CELSIUS, lang: str = "en") -> str:
+    render, sep = RENDERERS.get(kind, RENDERERS["frost"])
+    return sep.join(render(PHRASES[supported(lang)], facts, fmt))
 
 
 def alert_text(

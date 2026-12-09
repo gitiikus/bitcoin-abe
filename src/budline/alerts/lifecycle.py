@@ -21,6 +21,7 @@ class AlertKind(StrEnum):
     FROST = "frost"
     STATION = "station"
     EQUIPMENT = "equipment"
+    SUPPLY = "supply"
 
 
 class Change(StrEnum):

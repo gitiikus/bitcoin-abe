@@ -213,12 +213,12 @@ def plan_water(
     start: datetime,
     stop: datetime,
     priority: list[str] | None = None,
-    zone_sources: dict[str, str] | None = None,
+    supply_of: dict[str, str] | None = None,
 ) -> WaterPlan:
     """Fit zones onto their pumps for the whole night, highest priority first.
 
     With one source and no mapping every zone draws from it. With several,
-    zone_sources says which pump feeds which zone; a zone with no mapping
+    supply_of says which pump feeds which zone; a zone with no mapping
     cannot be planned and is reported separately so nobody assumes it is wet.
     """
     if stop <= start:
@@ -226,7 +226,7 @@ def plan_water(
     hours = (stop - start).total_seconds() / 3600.0
     pool = [sources] if isinstance(sources, WaterSource) else list(sources)
     by_id = {s.source_id: s for s in pool}
-    mapping = dict(zone_sources or {})
+    mapping = dict(supply_of or {})
     if len(pool) == 1 and not mapping:
         mapping = {z.zone_id: pool[0].source_id for z in zones}
 

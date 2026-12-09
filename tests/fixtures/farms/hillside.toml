@@ -21,6 +21,12 @@ pump_m3_h = 220
 stored_m3 = 4800
 recharge_m3_h = 15
 
+[[supplies]]
+id = "shop-diesel"
+kind = "diesel"
+capacity = 4000
+low_mark = 800
+
 [[blocks]]
 id = "b7"
 name = "Lower Gala"
@@ -54,6 +60,7 @@ stations = [{ id = "hilltop", weight = 2 }, { id = "nw-tower", offset_c = 0.8 }]
   [[blocks.heaters]]
   id = "c2-stacks"
   kind = "return_stack"
+  fuel_supply = "shop-diesel"
   count = 90
   area_ha = 2.5
   burn_hours = 8

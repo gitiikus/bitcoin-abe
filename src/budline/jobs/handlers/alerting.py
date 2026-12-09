@@ -3,11 +3,12 @@ from __future__ import annotations
 from dataclasses import asdict
 from datetime import timedelta
 
-from budline.alerts import AlertKind, AlertPolicy, due_escalations, frost_signals, reconcile, station_signals
+from budline.alerts import AlertKind, AlertPolicy, Signal, due_escalations, frost_signals, reconcile, station_signals
 from budline.alerts.channels import Transport
 from budline.alerts.sender import SendPolicy, send_due
 from budline.commands import auto_commands
 from budline.evaluation import evaluate_farm
+from budline.inventory import supply_signals
 from budline.jobs.handlers.common import changes, farm_of, kick_sender
 from budline.jobs.worker import JobContext
 from budline.stations.health import HealthPolicy, station_health
@@ -34,20 +35,24 @@ def run_evaluate_farm(ctx: JobContext) -> dict:
     }
 
 
-def run_station_check(ctx: JobContext) -> dict:
+def _check(ctx: JobContext, kind: AlertKind, signals: list[Signal], **extra) -> dict:
     farm = farm_of(ctx)
-    health = station_health(ctx.session, farm.id, ctx.now, HealthPolicy.from_settings(ctx.settings))
-    outcomes = reconcile(ctx.session, farm.id, station_signals(health), ctx.now, kinds=[AlertKind.STATION])
+    outcomes = reconcile(ctx.session, farm.id, signals, ctx.now, kinds=[kind])
     _kick_sender(ctx, outcomes)
-    return {"stations": {h.code: h.status.value for h in health}, "alerts": changes(outcomes)}
+    return {**extra, "flagged": sorted(s.subject for s in signals), "alerts": changes(outcomes)}
+
+
+def run_station_check(ctx: JobContext) -> dict:
+    health = station_health(ctx.session, farm_of(ctx).id, ctx.now, HealthPolicy.from_settings(ctx.settings))
+    return _check(ctx, AlertKind.STATION, station_signals(health), stations={h.code: h.status.value for h in health})
 
 
 def run_equipment_check(ctx: JobContext) -> dict:
-    farm = farm_of(ctx)
-    signals = equipment_signals(ctx.session, farm.id, ctx.now)
-    outcomes = reconcile(ctx.session, farm.id, signals, ctx.now, kinds=[AlertKind.EQUIPMENT])
-    _kick_sender(ctx, outcomes)
-    return {"flagged": sorted(s.subject for s in signals), "alerts": changes(outcomes)}
+    return _check(ctx, AlertKind.EQUIPMENT, equipment_signals(ctx.session, farm_of(ctx).id, ctx.now))
+
+
+def run_supply_check(ctx: JobContext) -> dict:
+    return _check(ctx, AlertKind.SUPPLY, supply_signals(ctx.session, farm_of(ctx).id, ctx.now))
 
 
 def run_escalations(ctx: JobContext) -> dict:

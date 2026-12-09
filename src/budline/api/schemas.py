@@ -58,6 +58,11 @@ class BlockOut(BaseModel):
     equipment: list[str]
     latest: LatestAssessment | None = None
 
+    @classmethod
+    def from_block(cls, b, latest: LatestAssessment | None) -> BlockOut:
+        return cls(code=b.block_id, name=b.name, crop=b.crop, variety=b.variety, area_ha=b.area_ha,
+                   stations=[s.station_id for s in b.stations], equipment=b.equipment_ids, latest=latest)
+
 
 class StationHealthOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)

@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from budline.config.farm_file import Farm
-from budline.db.models import BlockRow, BlockStationRow, EquipmentRow, FarmRow, StationRow
+from budline.db.models import BlockRow, BlockStationRow, EquipmentRow, FarmRow, StationRow, SupplyRow
 from budline.engine.model import Block, StationLink
 from budline.equipment import codec
 
@@ -70,36 +70,46 @@ def sync_farm(session: Session, farm: Farm, now: datetime | None = None) -> Sync
             auto_control=farm.auto_control,
         )
     stations = _sync_stations(session, row.id, farm, report)
+    _sync_supplies(session, row.id, farm, report)
     _sync_blocks(session, row.id, farm, stations, report, now)
     session.flush()
     return report
 
 
+def _upsert(session: Session, current: dict, code: str, make, report: SyncReport, label: str, **values):
+    """Fetch-or-create a child row by code, then bring its fields in line with the file."""
+    row = current.get(code)
+    if row is None:
+        row = current[code] = make()
+        session.add(row)
+        report.created.append(label)
+    _assign(row, report, label, **values)
+    return row
+
+
+def _retire_missing(current: dict, wanted, flag: str, value, report: SyncReport, prefix: str) -> None:
+    for code, row in current.items():
+        if code not in wanted and getattr(row, flag) != value:
+            setattr(row, flag, value)
+            report.archived.append(f"{prefix}:{code}")
+
+
 def _sync_stations(session: Session, farm_id: int, farm: Farm, report: SyncReport) -> dict[str, StationRow]:
     stations = {s.code: s for s in session.scalars(select(StationRow).where(StationRow.farm_id == farm_id))}
-    for code, entry in farm.stations.items():
-        st = stations.get(code)
-        if st is None:
-            st = stations[code] = StationRow(farm_id=farm_id, code=code)
-            session.add(st)
-            report.created.append(f"station:{code}")
-        _assign(
-            st,
-            report,
-            f"station:{code}",
-            format=entry.format,
-            upper_column=entry.upper_column,
-            elevation_m=entry.elevation_m,
-            canopy_height_m=entry.canopy_height_m,
-            upper_height_m=entry.upper_height_m,
-            active=True,
-        )
-    for code, st in stations.items():
-        if code not in farm.stations and st.active:
-            st.active = False
-            report.archived.append(f"station:{code}")
+    for code, e in farm.stations.items():
+        _upsert(session, stations, code, lambda code=code: StationRow(farm_id=farm_id, code=code), report,
+                f"station:{code}", format=e.format, upper_column=e.upper_column, elevation_m=e.elevation_m,
+                canopy_height_m=e.canopy_height_m, upper_height_m=e.upper_height_m, active=True)
+    _retire_missing(stations, farm.stations, "active", False, report, "station")
     session.flush()
     return stations
+
+
+def _sync_supplies(session: Session, farm_id: int, farm: Farm, report: SyncReport) -> None:
+    current = {r.code: r for r in session.scalars(select(SupplyRow).where(SupplyRow.farm_id == farm_id))}
+    for code, e in farm.supplies.items():
+        _upsert(session, current, code, lambda code=code: SupplyRow(farm_id=farm_id, code=code), report,
+                f"supply:{code}", kind=e.kind, unit=e.unit, capacity=e.capacity, low_mark=e.low_mark)
 
 
 def _sync_blocks(session, farm_id: int, farm: Farm, stations, report: SyncReport, now: datetime) -> None:
@@ -111,33 +121,15 @@ def _sync_blocks(session, farm_id: int, farm: Farm, stations, report: SyncReport
             .options(selectinload(BlockRow.links), selectinload(BlockRow.equipment))
         )
     }
-    for code, block in farm.blocks.items():
-        br = blocks.get(code)
-        if br is None:
-            br = BlockRow(farm_id=farm_id, code=code, links=[], equipment=[])
-            session.add(br)
-            report.created.append(f"block:{code}")
-        _assign(
-            br,
-            report,
-            f"block:{code}",
-            name=block.name,
-            crop=block.crop,
-            variety=block.variety,
-            area_ha=block.area_ha,
-            lat=block.lat,
-            lon=block.lon,
-            elevation_m=block.elevation_m,
-            cold_offset_c=block.cold_offset_c,
-            tags=sorted(block.tags),
-            archived=False,
-        )
-        _sync_links(br, block, stations, report)
-        _sync_equipment(br, block, farm, report, now)
-    for code, br in blocks.items():
-        if code not in farm.blocks and not br.archived:
-            br.archived = True
-            report.archived.append(f"block:{code}")
+    for code, b in farm.blocks.items():
+        br = _upsert(session, blocks, code, lambda code=code: BlockRow(farm_id=farm_id, code=code, links=[],
+                                                                        equipment=[]),
+                     report, f"block:{code}", name=b.name, crop=b.crop, variety=b.variety, area_ha=b.area_ha,
+                     lat=b.lat, lon=b.lon, elevation_m=b.elevation_m, cold_offset_c=b.cold_offset_c,
+                     tags=sorted(b.tags), archived=False)
+        _sync_links(br, b, stations, report)
+        _sync_equipment(br, b, farm, report, now)
+    _retire_missing(blocks, farm.blocks, "archived", True, report, "block")
 
 
 def _sync_links(br: BlockRow, block: Block, stations: dict[str, StationRow], report: SyncReport) -> None:
@@ -176,7 +168,7 @@ def _sync_equipment(br: BlockRow, block: Block, farm: Farm, report: SyncReport, 
             f"equipment:{code}",
             kind=codec.kind_of(item),
             spec=codec.to_spec(item),
-            water_source=farm.zone_sources.get(code),
+            supply=farm.supply_of.get(code),
             controller_id=farm.controllers.get(code),
             retired_at=None,
         )

@@ -73,7 +73,7 @@ def test_equipment_change_updates_spec(farm_db, hillside_farm):
         assert s.scalar(select(EquipmentRow).where(EquipmentRow.code == "wm-3")).retired_at is not None
         z = s.scalar(select(EquipmentRow).where(EquipmentRow.code == "z7a"))
         assert z.spec["area_ha"] == 3.0
-        assert z.water_source == "upper-pond"
+        assert z.supply == "upper-pond"
 
 
 def test_out_of_service_equipment_left_out(farm_db):

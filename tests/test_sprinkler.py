@@ -148,7 +148,7 @@ def test_plan_water_splits_by_source():
     pond = WaterSource("pond", pump_m3_h=100)
     well = WaterSource("well", pump_m3_h=100)
     plan = sp.plan_water(
-        zones, [pond, well], NOW, NOW + timedelta(hours=8), zone_sources={"a": "pond", "b": "pond", "c": "well"}
+        zones, [pond, well], NOW, NOW + timedelta(hours=8), supply_of={"a": "pond", "b": "pond", "c": "well"}
     )
     assert plan.source("pond").zones == ("a",)
     assert plan.source("well").zones == ("c",)
@@ -159,7 +159,7 @@ def test_plan_water_splits_by_source():
 def test_plan_water_flags_unmapped_zones():
     zones = [zone(zone_id="a"), zone(zone_id="x")]
     plan = sp.plan_water(
-        zones, [WaterSource("p", 500), WaterSource("q", 500)], NOW, NOW + timedelta(hours=4), zone_sources={"a": "p"}
+        zones, [WaterSource("p", 500), WaterSource("q", 500)], NOW, NOW + timedelta(hours=4), supply_of={"a": "p"}
     )
     assert plan.unsourced_zones == ("x",)
     assert plan.zones == ("a",)

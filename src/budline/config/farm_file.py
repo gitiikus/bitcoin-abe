@@ -48,6 +48,7 @@ class LinkEntry(_Strict):
 
 class WindMachineEntry(_Strict):
     id: str
+    fuel_supply: str | None = None
     controller_id: str | None = Field(None, min_length=3, max_length=64)
     power: PowerSource = PowerSource.DIESEL
     hub_height_m: float = 10.5
@@ -84,6 +85,7 @@ class SprinklerEntry(_Strict):
 
 class HeaterEntry(_Strict):
     id: str
+    fuel_supply: str | None = None
     controller_id: str | None = Field(None, min_length=3, max_length=64)
     kind: HeaterKind
     count: int = Field(gt=0)
@@ -116,6 +118,17 @@ class BlockEntry(_Strict):
         return data
 
 
+class SupplyEntry(_Strict):
+    id: str
+    kind: Literal["diesel", "propane", "water"]
+    capacity: float = Field(gt=0)
+    low_mark: float = Field(0.0, ge=0)
+
+    @property
+    def unit(self) -> str:
+        return {"diesel": "L", "propane": "kg", "water": "m3"}[self.kind]
+
+
 class WaterEntry(_Strict):
     id: str
     pump_m3_h: float = Field(gt=0)
@@ -128,6 +141,7 @@ class FarmFileModel(_Strict):
     stations: list[StationEntry] = []
     blocks: list[BlockEntry] = []
     water_sources: list[WaterEntry] = []
+    supplies: list[SupplyEntry] = []
 
     @model_validator(mode="after")
     def _cross_refs(self) -> FarmFileModel:
@@ -135,6 +149,7 @@ class FarmFileModel(_Strict):
         _unique("station", station_ids)
         _unique("block", [b.id for b in self.blocks])
         _unique("water source", [w.id for w in self.water_sources])
+        _unique("supply", [x.id for x in self.supplies])
         equipment = [
             e.id for b in self.blocks for e in (*b.wind_machines, *b.sprinkler_zones, *b.heaters)
         ]
@@ -145,7 +160,8 @@ class FarmFileModel(_Strict):
              if e.controller_id],
         )
         known = set(station_ids)
-        sources = {w.id for w in self.water_sources}
+        sources = {w.id for w in self.water_sources} | {x.id for x in self.supplies if x.kind == "water"}
+        supplies = {x.id for x in self.supplies if x.kind != "water"}
         for b in self.blocks:
             for link in b.stations:
                 if link.id not in known:
@@ -153,6 +169,9 @@ class FarmFileModel(_Strict):
             for z in b.sprinkler_zones:
                 if z.source is not None and z.source not in sources:
                     raise ValueError(f"zone {z.id} draws from unknown water source {z.source!r}")
+            for e in (*b.wind_machines, *b.heaters):
+                if e.fuel_supply is not None and e.fuel_supply not in supplies:
+                    raise ValueError(f"{e.id} burns from unknown supply {e.fuel_supply!r}")
         return self
 
 
@@ -190,8 +209,9 @@ class Farm:
     stations: dict[str, StationEntry] = field(default_factory=dict)
     blocks: dict[str, Block] = field(default_factory=dict)
     water: dict[str, WaterSource] = field(default_factory=dict)
-    zone_sources: dict[str, str] = field(default_factory=dict)
+    supply_of: dict[str, str] = field(default_factory=dict)
     controllers: dict[str, str] = field(default_factory=dict)
+    supplies: dict[str, SupplyEntry] = field(default_factory=dict)
 
 
 def _format_errors(err: ValidationError) -> list[str]:
@@ -228,6 +248,7 @@ def parse_farm(data: dict, registry: TableRegistry = DEFAULT_TABLES) -> Farm:
         model.farm.name, tz, model.farm.lat, model.farm.lon, model.farm.forecast_url, model.farm.auto_control
     )
     farm.stations = {s.id: s for s in model.stations}
+    farm.supplies = {x.id: x for x in model.supplies}
     for w in model.water_sources:
         stored = w.stored_m3 if w.stored_m3 is not None else float("inf")
         farm.water[w.id] = WaterSource(w.id, w.pump_m3_h, stored, w.recharge_m3_h)
@@ -235,7 +256,10 @@ def parse_farm(data: dict, registry: TableRegistry = DEFAULT_TABLES) -> Farm:
         farm.blocks[b.id] = _block(b, model.farm)
         for z in b.sprinkler_zones:
             if z.source:
-                farm.zone_sources[z.id] = z.source
+                farm.supply_of[z.id] = z.source
+        for e in (*b.wind_machines, *b.heaters):
+            if e.fuel_supply:
+                farm.supply_of[e.id] = e.fuel_supply
         for e in (*b.wind_machines, *b.sprinkler_zones, *b.heaters):
             if e.controller_id:
                 farm.controllers[e.id] = e.controller_id
@@ -243,7 +267,7 @@ def parse_farm(data: dict, registry: TableRegistry = DEFAULT_TABLES) -> Farm:
 
 
 def _block(b: BlockEntry, farm: FarmSection) -> Block:
-    skip = {"id", "source", "controller_id"}
+    skip = {"id", "source", "controller_id", "fuel_supply"}
     wind = [codec.from_spec(codec.WIND, m.id, m.model_dump(exclude=skip)) for m in b.wind_machines]
     zones = [codec.from_spec(codec.SPRINKLER, z.id, z.model_dump(exclude=skip)) for z in b.sprinkler_zones]
     heaters = [codec.from_spec(codec.HEATER, h.id, h.model_dump(exclude=skip)) for h in b.heaters]

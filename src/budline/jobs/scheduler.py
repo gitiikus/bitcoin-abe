@@ -20,6 +20,7 @@ from budline.jobs.handlers import (
     ROLLUP_DAYS,
     SEND_DELIVERIES,
     STATION_CHECK,
+    SUPPLY_CHECK,
 )
 from budline.solar import night_for
 
@@ -59,6 +60,7 @@ DEFAULT_TASKS: tuple[Task, ...] = (
     Task("evaluate", EVALUATE_FARM, timedelta(minutes=5), timedelta(minutes=30), priority=50),
     Task("stations", STATION_CHECK, timedelta(minutes=10), timedelta(hours=1)),
     Task("equipment", EQUIPMENT_CHECK, timedelta(minutes=5), timedelta(minutes=30), priority=40, season_only=True),
+    Task("supplies", SUPPLY_CHECK, timedelta(minutes=30), timedelta(hours=3), priority=60, season_only=True),
     Task("escalate", ESCALATE, timedelta(minutes=2), timedelta(minutes=10), priority=20),
     Task("send", SEND_DELIVERIES, timedelta(minutes=1), timedelta(minutes=5), priority=10, per_farm=False),
     Task("purge", PURGE_JOBS, None, None, per_farm=False, daily_at=time(11, 0)),

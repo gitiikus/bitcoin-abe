@@ -50,16 +50,7 @@ def list_blocks(farm_id: int, session: SessionDep, principal: PrincipalDep):
     pks = dict(session.execute(select(BlockRow.code, BlockRow.id).where(BlockRow.farm_id == farm_id)).all())
     latest = _latest_by_block(session, farm_id)
     return [
-        BlockOut(
-            code=code,
-            name=blocks[code].name,
-            crop=blocks[code].crop,
-            variety=blocks[code].variety,
-            area_ha=blocks[code].area_ha,
-            stations=[s.station_id for s in blocks[code].stations],
-            equipment=blocks[code].equipment_ids,
-            latest=latest.get(pks[code]),
-        )
+        BlockOut.from_block(blocks[code], latest.get(pks[code]))
         for code in principal.visible_blocks(farm_id, sorted(blocks))
     ]
 

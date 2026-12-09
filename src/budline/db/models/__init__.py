@@ -12,6 +12,7 @@ from budline.db.models.farm import (
     StageObservationRow,
     StationRow,
 )
+from budline.db.models.inventory import SupplyEventRow, SupplyRow
 from budline.db.models.jobs import JobRow, ScheduleStateRow
 from budline.db.models.observations import (
     AssessmentRow,
@@ -45,6 +46,8 @@ __all__ = [
     "StageObservationRow",
     "StationDayRow",
     "StationRow",
+    "SupplyEventRow",
+    "SupplyRow",
     "TelemetryRow",
     "UserRow",
     "UtcDateTime",

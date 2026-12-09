@@ -87,7 +87,7 @@ class EquipmentRow(Base):
     code: Mapped[str] = mapped_column(String(64))
     kind: Mapped[str] = mapped_column(String(24))
     spec: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    water_source: Mapped[str | None] = mapped_column(String(64))
+    supply: Mapped[str | None] = mapped_column(String(64))
     out_of_service: Mapped[bool] = mapped_column(Boolean, default=False)
     retired_at: Mapped[datetime | None]
     controller_id: Mapped[str | None] = mapped_column(String(64), unique=True)
