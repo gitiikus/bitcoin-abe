@@ -96,10 +96,10 @@ def test_equipment_use_totals(farm_db):
     db, farm_id = farm_db
     with db.transaction() as s:
         ops.start_run(s, ops.EquipmentRef(farm_id, "b7", "wm-3"), T0, "ana")
-        ops.stop_run(s, ops.EquipmentRef(farm_id, "b7", "wm-3"), T0 + timedelta(hours=3))
+        ops.stop_run(s, ops.EquipmentRef(farm_id, "b7", "wm-3"), T0 + timedelta(hours=3), "ana")
         ops.start_run(s, ops.EquipmentRef(farm_id, "b7", "z7a"), T0, "ana")
         ops.start_run(s, ops.EquipmentRef(farm_id, "c2", "c2-stacks"), T0 + timedelta(hours=1), "ana")
-        ops.stop_run(s, ops.EquipmentRef(farm_id, "c2", "c2-stacks"), T0 + timedelta(hours=2))
+        ops.stop_run(s, ops.EquipmentRef(farm_id, "c2", "c2-stacks"), T0 + timedelta(hours=2), "ana")
         rows = {u.equipment: u for u in equipment_use(s, farm_id, T0, T0 + timedelta(days=1), T0 + timedelta(hours=4))}
     wm, z, h = rows["wm-3"], rows["z7a"], rows["c2-stacks"]
     assert wm.hours == pytest.approx(3) and wm.kwh == pytest.approx(246) and wm.fuel == 0

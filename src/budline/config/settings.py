@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class DatabaseSettings(BaseModel):
@@ -98,17 +98,6 @@ class Settings(BaseSettings):
             problems.append("in-memory database in prod")
         return problems
 
-    @classmethod
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: PydanticBaseSettingsSource,
-        env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,
-        file_secret_settings: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
-        return init_settings, env_settings, dotenv_settings, file_secret_settings
-
 
 def load_settings(path: str | Path | None = None, **overrides: Any) -> Settings:
     """File values first, environment on top, explicit overrides last."""
@@ -116,14 +105,8 @@ def load_settings(path: str | Path | None = None, **overrides: Any) -> Settings:
     if path is not None:
         with open(path, "rb") as fh:
             data = tomllib.load(fh).get("budline", {})
-    env_only = Settings()
-    merged = _deep_merge(data, _explicit_env(env_only))
-    merged = _deep_merge(merged, overrides)
-    return Settings(**merged)
-
-
-def _explicit_env(env_settings: Settings) -> dict[str, Any]:
-    return env_settings.model_dump(exclude_unset=True)
+    from_env = Settings().model_dump(exclude_unset=True)
+    return Settings(**_deep_merge(_deep_merge(data, from_env), overrides))
 
 
 def _deep_merge(base: dict[str, Any], top: dict[str, Any]) -> dict[str, Any]:

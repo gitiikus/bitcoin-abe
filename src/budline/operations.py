@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from budline import audit
 from budline.db.models import BlockRow, EquipmentRow, EquipmentRunRow, StageObservationRow
 from budline.phenology import DEFAULT_TABLES, TableRegistry
 
@@ -19,6 +20,10 @@ class EquipmentRef:
     farm_id: int
     block: str
     code: str
+
+
+def _target(ref: EquipmentRef) -> str:
+    return f"equipment:{ref.block}/{ref.code}"
 
 
 def block_row(session: Session, farm_id: int, code: str) -> BlockRow:
@@ -51,10 +56,13 @@ def start_run(session: Session, ref: EquipmentRef, at: datetime, who: str) -> Eq
     run = EquipmentRunRow(equipment_id=eq.id, started_at=at, started_by=who)
     session.add(run)
     session.flush()
+    audit.record(session, at, who, "equipment.start", _target(ref), ref.farm_id)
     return run
 
 
-def stop_run(session: Session, ref: EquipmentRef, at: datetime, reason: str | None = None) -> EquipmentRunRow:
+def stop_run(
+    session: Session, ref: EquipmentRef, at: datetime, who: str, reason: str | None = None
+) -> EquipmentRunRow:
     eq = equipment_row(session, ref)
     run = open_run(session, eq)
     if run is None:
@@ -64,6 +72,8 @@ def stop_run(session: Session, ref: EquipmentRef, at: datetime, reason: str | No
     run.stopped_at = at
     run.stop_reason = reason
     session.flush()
+    hours = round((at - run.started_at).total_seconds() / 3600.0, 2)
+    audit.record(session, at, who, "equipment.stop", _target(ref), ref.farm_id, reason=reason, hours=hours)
     return run
 
 
@@ -81,13 +91,15 @@ def runs_for_block(session: Session, farm_id: int, block: str, since: datetime) 
     return [(code, run) for code, run in rows]
 
 
-def set_out_of_service(session: Session, ref: EquipmentRef, flag: bool, at: datetime) -> EquipmentRow:
+def set_out_of_service(session: Session, ref: EquipmentRef, flag: bool, at: datetime, who: str) -> EquipmentRow:
     eq = equipment_row(session, ref)
     if flag:
         run = open_run(session, eq)
         if run is not None:
             run.stopped_at = at
             run.stop_reason = "taken out of service"
+    if eq.out_of_service != flag:
+        audit.record(session, at, who, "equipment.service", _target(ref), ref.farm_id, out_of_service=flag)
     eq.out_of_service = flag
     session.flush()
     return eq
@@ -123,6 +135,8 @@ def record_stage(
     )
     session.add(row)
     session.flush()
+    audit.record(session, observed_at, observer, "stage.record", f"block:{block}", farm_id, stage=stage,
+                 progress=progress)
     return row
 
 

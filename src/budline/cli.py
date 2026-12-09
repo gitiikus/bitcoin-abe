@@ -14,7 +14,7 @@ from budline.config import FarmFileError, Settings, load_farm, load_settings
 from budline.db import Database, sync_farm
 from budline.db import readings as repo
 from budline.db.migrate import current, head, upgrade
-from budline.db.models import FarmRow, MembershipRow, StationRow, UserRow
+from budline.db.models import FarmRow, UserRow
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 db_app = typer.Typer(no_args_is_help=True, help="Schema migrations.")
@@ -168,25 +168,29 @@ def user_grant(
     role: str,
     blocks: Annotated[list[str] | None, typer.Option("--block")] = None,
 ) -> None:
-    from budline.auth import Role
+    from budline import membership
 
-    try:
-        Role.parse(role)
-    except ValueError as exc:
-        raise typer.BadParameter(str(exc)) from None
     with state.db.transaction() as s:
-        u = s.scalar(select(UserRow).where(UserRow.email == email))
-        if u is None:
-            raise typer.BadParameter(f"no user {email}")
         f = _farm(s, farm)
-        m = s.scalar(select(MembershipRow).where(MembershipRow.user_id == u.id, MembershipRow.farm_id == f.id))
-        if m is None:
-            m = MembershipRow(user_id=u.id, farm_id=f.id, role=role.lower(), blocks=[])
-            s.add(m)
-        m.role = role.lower()
-        m.blocks = sorted(blocks or [])
+        try:
+            membership.put_member(s, f.id, email, role, blocks or [], "cli", now())
+        except (LookupError, ValueError) as exc:
+            raise typer.BadParameter(str(exc.args[0])) from None
     scope = ", ".join(blocks) if blocks else "all blocks"
     typer.echo(f"{email} is {role.lower()} on {f.name} ({scope})")
+
+
+@user_app.command("revoke")
+def user_revoke(email: str, farm: str) -> None:
+    from budline import membership
+
+    with state.db.transaction() as s:
+        f = _farm(s, farm)
+        try:
+            membership.remove_member(s, f.id, email, "cli", now())
+        except (LookupError, ValueError) as exc:
+            raise typer.BadParameter(str(exc.args[0])) from None
+    typer.echo(f"{email} removed from {f.name}")
 
 
 @token_app.command("issue")
@@ -210,11 +214,10 @@ def token_issue(
         else:
             if farm is None:
                 raise typer.BadParameter("--station needs --farm")
-            f = _farm(s, farm)
-            st = s.scalar(select(StationRow).where(StationRow.farm_id == f.id, StationRow.code == station))
-            if st is None:
-                raise typer.BadParameter(f"station {station!r} is not on {f.name}")
-            issued = tokens.issue(s, state.settings.secret_key, label, [], station_id=st.id)
+            try:
+                issued = tokens.issue_station_token(s, state.settings.secret_key, _farm(s, farm).id, station)
+            except LookupError as exc:
+                raise typer.BadParameter(str(exc.args[0])) from None
     typer.echo(issued.plaintext)
     typer.echo("store it now, it is not shown again", err=True)
 

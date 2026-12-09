@@ -44,7 +44,7 @@ def stop(
     farm_id: int, block: str, code: str, body: StopIn, session: SessionDep, principal: PrincipalDep, now: NowDep
 ):
     _guard(session, principal, farm_id, block, Action.RUN_EQUIPMENT)
-    run = ops.stop_run(session, ops.EquipmentRef(farm_id, block, code), now, body.reason)
+    run = ops.stop_run(session, ops.EquipmentRef(farm_id, block, code), now, principal.label, body.reason)
     return _run_out(code, run)
 
 
@@ -53,7 +53,7 @@ def service(
     farm_id: int, block: str, code: str, body: ServiceIn, session: SessionDep, principal: PrincipalDep, now: NowDep
 ):
     _guard(session, principal, farm_id, block, Action.EDIT_EQUIPMENT)
-    ops.set_out_of_service(session, ops.EquipmentRef(farm_id, block, code), body.out_of_service, now)
+    ops.set_out_of_service(session, ops.EquipmentRef(farm_id, block, code), body.out_of_service, now, principal.label)
 
 
 @router.get("/runs", response_model=list[RunOut])

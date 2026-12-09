@@ -32,7 +32,7 @@ class MembershipRow(Base):
     role: Mapped[str] = mapped_column(String(16))
     blocks: Mapped[list[str]] = mapped_column(JSON, default=list)
 
-    user: Mapped[UserRow] = relationship(back_populates="memberships")
+    user: Mapped[UserRow] = relationship(back_populates="memberships", lazy="joined")
 
 
 class ApiTokenRow(Base):

@@ -9,7 +9,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from budline.db.models import ApiTokenRow
+from budline.db.models import ApiTokenRow, StationRow
 
 PREFIX_LEN = 8
 TOKEN_TAG = "bdl"
@@ -84,3 +84,10 @@ def revoke(session: Session, token_id: int, now: datetime) -> bool:
     row.revoked_at = now
     session.flush()
     return True
+
+
+def issue_station_token(session: Session, pepper: str, farm_id: int, code: str) -> IssuedToken:
+    station = session.scalar(select(StationRow).where(StationRow.farm_id == farm_id, StationRow.code == code))
+    if station is None or not station.active:
+        raise LookupError(f"station {code!r} not found")
+    return issue(session, pepper, f"logger {code}", [], station_id=station.id)

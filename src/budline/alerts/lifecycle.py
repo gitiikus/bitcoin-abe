@@ -8,6 +8,7 @@ from enum import StrEnum
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from budline import audit
 from budline.alerts.messages import alert_text
 from budline.db.models import AlertRow, ContactRow, DeliveryRow
 from budline.engine import RiskLevel
@@ -156,6 +157,7 @@ def acknowledge(session: Session, alert_id: int, who: str, now: datetime) -> Ale
     if row.resolved_at is None and row.acknowledged_at is None:
         row.acknowledged_at = now
         row.acknowledged_by = who
+        audit.record(session, now, who, "alert.ack", row.subject, row.farm_id, alert_id=row.id, level=row.level)
         for d in row.deliveries:
             if d.status == "pending":
                 d.status = "skipped"

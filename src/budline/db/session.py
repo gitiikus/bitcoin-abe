@@ -43,9 +43,6 @@ class Database:
     def create_all(self) -> None:
         Base.metadata.create_all(self.engine)
 
-    def drop_all(self) -> None:
-        Base.metadata.drop_all(self.engine)
-
     def session(self) -> Session:
         return self._factory()
 

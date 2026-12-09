@@ -166,3 +166,52 @@ class StageOut(BaseModel):
     source: str
     observer: str | None
     note: str | None
+
+
+class ContactIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=80)
+    phone: str | None = Field(None, pattern=r"^\+?[0-9 ()\-]{7,20}$")
+    email: str | None = Field(None, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    tier: int = Field(1, ge=1, le=5)
+    min_level: int = Field(2, ge=1, le=4)
+    blocks: list[str] = []
+    active: bool = True
+
+
+class ContactOut(ContactIn):
+    model_config = ConfigDict(from_attributes=True, extra="ignore")
+
+    id: int
+
+
+class MemberIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str
+    role: str
+    blocks: list[str] = []
+
+
+class MemberOut(BaseModel):
+    email: str
+    name: str
+    role: str
+    blocks: list[str]
+
+
+class IssuedTokenOut(BaseModel):
+    id: int
+    label: str
+    token: str
+
+
+class AuditOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    at: datetime
+    actor: str
+    action: str
+    target: str
+    detail: dict

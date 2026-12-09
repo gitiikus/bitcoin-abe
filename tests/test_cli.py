@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 
 import pytest
@@ -6,15 +7,26 @@ from typer.testing import CliRunner
 
 from budline.cli import app
 from budline.db import Database
+from budline.db.migrate import upgrade
 from budline.db.models import EquipmentRow, MembershipRow, ReadingRow, UserRow
 
 FIX = Path(__file__).parent / "fixtures"
 
 
+@pytest.fixture(scope="session")
+def migrated_template(tmp_path_factory):
+    path = tmp_path_factory.mktemp("template") / "template.sqlite3"
+    template = Database(f"sqlite:///{path}")
+    upgrade(template.engine)
+    template.dispose()
+    return path
+
+
 @pytest.fixture
-def cli(tmp_path):
+def cli(tmp_path, migrated_template):
     cfg = tmp_path / "budline.toml"
     dbfile = tmp_path / "farm.sqlite3"
+    shutil.copy(migrated_template, dbfile)
     cfg.write_text(f'[budline]\nsecret_key = "{"k" * 32}"\n[budline.database]\nurl = "sqlite:///{dbfile}"\n')
     runner = CliRunner()
 
@@ -24,14 +36,14 @@ def cli(tmp_path):
             assert result.exit_code == 0, result.output
         return result
 
-    run("db", "upgrade")
     run("farm", "sync", str(FIX / "farms" / "hillside.toml"))
     run.db = Database(f"sqlite:///{dbfile}")
     return run
 
 
 def test_db_status(cli):
-    assert "head 0005" in cli("db", "status").output
+    assert "head 0006" in cli("db", "status").output
+    assert "database at 0006" in cli("db", "upgrade").output
 
 
 def test_farm_sync_and_list(cli):
@@ -132,3 +144,15 @@ def test_report_commands(cli):
     assert out.startswith("block,started")
     eq = cli("report", "equipment", "Hillside Orchards").output
     assert eq.startswith("block,equipment")
+
+
+def test_cli_respects_last_owner(cli):
+    cli("user", "add", "ana@example.org", "--name", "Ana")
+    cli("user", "grant", "ana@example.org", "1", "owner")
+    result = cli("user", "grant", "ana@example.org", "1", "viewer", ok=False)
+    assert result.exit_code != 0
+    assert "at least one owner" in result.output
+    cli("user", "add", "ben@example.org", "--name", "Ben")
+    cli("user", "grant", "ben@example.org", "1", "owner")
+    assert "removed" in cli("user", "revoke", "ana@example.org", "1").output
+    assert cli("user", "revoke", "ana@example.org", "1", ok=False).exit_code != 0
