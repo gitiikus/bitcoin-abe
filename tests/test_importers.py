@@ -68,7 +68,7 @@ def test_toa5_parses_tower_file():
     first = res.readings[0]
     assert first.air_temp_c == pytest.approx(0.84)
     assert first.upper_temp_c == pytest.approx(3.11)
-    assert first.inversion_c() == pytest.approx(2.27)
+    assert first.upper_temp_c - first.air_temp_c == pytest.approx(2.27)
     assert first.battery_v == pytest.approx(12.61)
     assert first.observed_utc == datetime(2025, 4, 12, 8, 0, tzinfo=UTC)
     assert res.readings[2].air_temp_c is None
@@ -229,6 +229,12 @@ def test_detect():
     assert isinstance(detect(read_text(FIX / "orchard_tower_toa5.dat"), PACIFIC), Toa5Importer)
     assert isinstance(detect(read_text(FIX / "hilltop_weatherlink.txt"), PACIFIC), WeatherLinkImporter)
     assert detect("a,b\n", PACIFIC) is None
+    assert detect("", PACIFIC) is None
+
+
+def test_detect_skips_tab_files_that_are_not_weatherlink():
+    assert detect("Temp\tHum\n1\t2\n", PACIFIC) is None
+    assert detect("Date\tTime\tTemp\n", PACIFIC) is None
 
 
 def test_read_text_variants(tmp_path):

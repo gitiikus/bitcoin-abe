@@ -4,6 +4,8 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
+from itertools import pairwise
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,9 +44,14 @@ def single_sine(tmin: float, tmax: float, base: float, upper: float | None = Non
     return max(0.0, dd)
 
 
-METHODS = {
-    "average": simple_average,
-    "single_sine": single_sine,
+class Method(StrEnum):
+    AVERAGE = "average"
+    SINGLE_SINE = "single_sine"
+
+
+_METHOD_FNS = {
+    Method.AVERAGE: simple_average,
+    Method.SINGLE_SINE: single_sine,
 }
 
 
@@ -52,14 +59,19 @@ METHODS = {
 class DegreeDayModel:
     base_c: float
     upper_c: float | None = None
-    method: str = "single_sine"
+    method: Method = Method.SINGLE_SINE
     biofix: date | None = None
 
+    def __post_init__(self) -> None:
+        try:
+            object.__setattr__(self, "method", Method(self.method))
+        except ValueError:
+            raise ValueError(f"unknown degree day method {self.method!r}") from None
+        if self.upper_c is not None and self.upper_c <= self.base_c:
+            raise ValueError("upper threshold must be above the base")
+
     def daily(self, tmin: float, tmax: float) -> float:
-        fn = METHODS.get(self.method)
-        if fn is None:
-            raise ValueError(f"unknown degree day method {self.method!r}")
-        return fn(tmin, tmax, self.base_c, self.upper_c)
+        return _METHOD_FNS[self.method](tmin, tmax, self.base_c, self.upper_c)
 
     def accumulate(self, days: Iterable[DailyExtremes]) -> list[tuple[date, float]]:
         total = 0.0
@@ -86,18 +98,39 @@ class StageMilestone:
     gdd: float
 
 
-def stage_from_gdd(milestones: Sequence[StageMilestone], gdd: float) -> tuple[str, float]:
-    """Return the stage reached and progress toward the next one (0..1)."""
+@dataclass(frozen=True, slots=True)
+class StageEstimate:
+    stage: str
+    progress: float
+    gdd: float
+    dormant: bool = False
+
+    def gdd_to_next(self, milestones: Sequence[StageMilestone]) -> float | None:
+        later = [m.gdd for m in milestones if m.gdd > self.gdd]
+        return min(later) - self.gdd if later else None
+
+
+def stage_from_gdd(milestones: Sequence[StageMilestone], gdd: float) -> StageEstimate:
     if not milestones:
         raise ValueError("no milestones")
     ordered = sorted(milestones, key=lambda m: m.gdd)
     if gdd < ordered[0].gdd:
-        return ordered[0].stage, 0.0
-    for current, following in zip(ordered, ordered[1:], strict=False):
+        return StageEstimate(ordered[0].stage, 0.0, gdd, dormant=True)
+    for current, following in pairwise(ordered):
         if current.gdd <= gdd < following.gdd:
             span = following.gdd - current.gdd
-            return current.stage, (gdd - current.gdd) / span if span else 0.0
-    return ordered[-1].stage, 0.0
+            return StageEstimate(current.stage, (gdd - current.gdd) / span if span else 0.0, gdd)
+    return StageEstimate(ordered[-1].stage, 0.0, gdd)
+
+
+@dataclass(frozen=True)
+class PhenologyModel:
+    crop: str
+    model: DegreeDayModel
+    milestones: tuple[StageMilestone, ...]
+
+    def estimate(self, days: Iterable[DailyExtremes]) -> StageEstimate:
+        return stage_from_gdd(self.milestones, self.model.total(days))
 
 
 APPLE_RED_DELICIOUS_F = [
@@ -113,5 +146,13 @@ APPLE_RED_DELICIOUS_F = [
 ]
 
 
-def fahrenheit_milestones(rows: Sequence[tuple[str, float]]) -> list[StageMilestone]:
-    return [StageMilestone(stage, round(gdd_f * 5.0 / 9.0, 2)) for stage, gdd_f in rows]
+def fahrenheit_milestones(rows: Sequence[tuple[str, float]]) -> tuple[StageMilestone, ...]:
+    return tuple(StageMilestone(stage, round(gdd_f * 5.0 / 9.0, 2)) for stage, gdd_f in rows)
+
+
+def apple_model(season: int) -> PhenologyModel:
+    return PhenologyModel(
+        crop="apple",
+        model=DegreeDayModel(base_c=round((43 - 32) * 5 / 9, 2), biofix=date(season, 1, 1)),
+        milestones=fahrenheit_milestones(APPLE_RED_DELICIOUS_F),
+    )

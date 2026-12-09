@@ -7,14 +7,14 @@ from budline.stations.importers.mapped_csv import MappedCsvImporter
 from budline.stations.importers.toa5 import Toa5Importer
 from budline.stations.importers.weatherlink import WeatherLinkImporter
 
+SNIFFERS: list[type] = [Toa5Importer, WeatherLinkImporter]
+
 
 def detect(text: str, tz: ZoneInfo) -> Importer | None:
-    head = text.lstrip("﻿")[:200]
-    if head.startswith('"TOA5"') or head.startswith("TOA5,"):
-        return Toa5Importer(tz)
-    first = head.splitlines()[0] if head else ""
-    if "Temp" in first and "\t" in first:
-        return WeatherLinkImporter(tz)
+    head = text.lstrip("\ufeff")[:2048]
+    for cls in SNIFFERS:
+        if cls.sniff(head):
+            return cls(tz)
     return None
 
 

@@ -153,3 +153,24 @@ def test_forecast_night_too_early_for_curve():
 def test_forecast_night_validates_window():
     with pytest.raises(ValueError):
         forecast_night(SUNRISE, SUNSET, [])
+
+
+def test_fit_cooling_curve_smoothing_buckets():
+    noise = [0.4, -0.4, 0.3, -0.3, 0.2, -0.2, 0.1, -0.1]
+    hours = [0.25, 0.5, 1.25, 1.5, 2.25, 2.5, 3.25, 3.5]
+    rs = cooling(hours, noise=noise)
+    raw = fit_cooling_curve(rs, SUNSET)
+    smooth = fit_cooling_curve(rs, SUNSET, smooth=timedelta(hours=1))
+    assert smooth.residual_sd < raw.residual_sd
+
+
+def test_fit_cooling_curve_smoothing_needs_enough_buckets():
+    with pytest.raises(ValueError):
+        fit_cooling_curve(cooling([0.1, 0.2, 0.3, 0.4, 0.5]), SUNSET, smooth=timedelta(hours=1))
+
+
+def test_forecast_night_ignores_readings_without_temp_at_sunset():
+    rs = cooling([0.5, 1, 1.5, 2, 2.5], dew=-4.0)
+    rs.append(Reading("s", SUNSET, rh_pct=60))
+    fc = forecast_night(SUNSET, SUNRISE, rs, calibrate_site(history(10)))
+    assert [p.method for p in fc.projections] == ["site_formula", "cooling_curve"]

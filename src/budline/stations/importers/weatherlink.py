@@ -36,6 +36,14 @@ class WeatherLinkImporter:
         "Leaf Wet 1": "leaf_wetness",
     }
 
+    @staticmethod
+    def sniff(head: str) -> bool:
+        lines = head.splitlines()
+        if len(lines) < 2 or "\t" not in lines[0]:
+            return False
+        stacked = _stack(lines[0].split("\t"), lines[1].split("\t"))
+        return "Date" in stacked and "Time" in stacked and any(c.startswith("Temp") for c in stacked)
+
     def bindings(self) -> list[ColumnBinding]:
         unit_for = {Quantity.TEMPERATURE: self.temp_unit, Quantity.SPEED: self.speed_unit}
         return [

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
@@ -17,23 +18,34 @@ class StageThreshold:
         if self.t90_c > self.t10_c:
             raise ValueError(f"{self.code}: T90 must not be warmer than T10")
 
-    def kill_fraction(self, temp_c: float) -> float:
-        """Rough fraction of buds killed at a sustained 30 minute exposure.
+    @property
+    def t50_c(self) -> float:
+        return (self.t10_c + self.t90_c) / 2.0
 
-        Linear between the T10 and T90 points, tapering to 0 and 1 outside them
-        on the same slope. The published tables only give two points so anything
-        fancier would be pretending.
+    def kill_fraction(self, temp_c: float) -> float:
+        """Fraction of buds expected dead after 30 minutes at temp_c.
+
+        A logistic pinned to the published T10 and T90 points. The linear
+        version this replaced gave flat zero a degree above T10, which made the
+        damage estimates jumpy on marginal nights.
         """
-        if temp_c >= self.t10_c:
-            span = self.t10_c - self.t90_c or 1.0
-            over = (temp_c - self.t10_c) / span * 0.8
-            return max(0.0, 0.10 - over * 0.125)
-        if temp_c <= self.t90_c:
-            span = self.t10_c - self.t90_c or 1.0
-            under = (self.t90_c - temp_c) / span * 0.8
-            return min(1.0, 0.90 + under * 0.125)
-        frac = (self.t10_c - temp_c) / (self.t10_c - self.t90_c)
-        return 0.10 + frac * 0.80
+        span = self.t10_c - self.t90_c
+        if span <= 0:
+            return 1.0 if temp_c <= self.t10_c else 0.0
+        k = 2.0 * math.log(9.0) / span
+        z = k * (temp_c - self.t50_c)
+        if z > 60:
+            return 0.0
+        return 1.0 / (1.0 + math.exp(z))
+
+    def temp_for_kill(self, fraction: float) -> float:
+        if not 0.0 < fraction < 1.0:
+            raise ValueError("fraction must be strictly between 0 and 1")
+        span = self.t10_c - self.t90_c
+        if span <= 0:
+            return self.t10_c
+        k = 2.0 * math.log(9.0) / span
+        return self.t50_c + math.log(1.0 / fraction - 1.0) / k
 
 
 @dataclass(frozen=True)

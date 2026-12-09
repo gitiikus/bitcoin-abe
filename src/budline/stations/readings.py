@@ -51,11 +51,6 @@ class Reading:
             return None
         return psychro.wet_bulb(self.air_temp_c, min(td, self.air_temp_c), pressure_kpa)
 
-    def inversion_c(self) -> float | None:
-        if self.upper_temp_c is None or self.air_temp_c is None:
-            return None
-        return self.upper_temp_c - self.air_temp_c
-
     def with_flags(self, *flags: str) -> Reading:
         return replace(self, flags=self.flags | frozenset(flags))
 

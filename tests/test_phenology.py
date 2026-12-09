@@ -7,7 +7,9 @@ from budline.phenology.degree_days import (
     APPLE_RED_DELICIOUS_F,
     DailyExtremes,
     DegreeDayModel,
+    Method,
     StageMilestone,
+    apple_model,
     fahrenheit_milestones,
     simple_average,
     single_sine,
@@ -84,10 +86,37 @@ def test_kill_fraction_anchors_and_monotonic():
     st = critical_table("apple").stage("tight_cluster")
     assert st.kill_fraction(st.t10_c) == pytest.approx(0.10)
     assert st.kill_fraction(st.t90_c) == pytest.approx(0.90)
+    assert st.kill_fraction(st.t50_c) == pytest.approx(0.5)
     temps = [st.t10_c + 3 - i * 0.25 for i in range(60)]
     fracs = [st.kill_fraction(t) for t in temps]
     assert fracs == sorted(fracs)
-    assert fracs[0] >= 0.0 and fracs[-1] <= 1.0
+    assert 0.0 < fracs[0] < 0.05
+    assert 0.95 < fracs[-1] <= 1.0
+
+
+def test_kill_fraction_extremes_do_not_overflow():
+    st = critical_table("apple").stage("full_bloom")
+    assert st.kill_fraction(40.0) == 0.0
+    assert st.kill_fraction(-60.0) == pytest.approx(1.0)
+
+
+def test_degenerate_threshold_is_a_step():
+    st = StageThreshold("x", "X", -2.0, -2.0)
+    assert st.kill_fraction(-1.0) == 0.0
+    assert st.kill_fraction(-2.5) == 1.0
+    assert st.temp_for_kill(0.5) == -2.0
+
+
+@pytest.mark.parametrize("fraction", [0.1, 0.25, 0.5, 0.9])
+def test_temp_for_kill_inverts(fraction):
+    st = critical_table("peach").stage("first_bloom")
+    assert st.kill_fraction(st.temp_for_kill(fraction)) == pytest.approx(fraction)
+
+
+def test_temp_for_kill_bounds():
+    st = critical_table("peach").stage("first_bloom")
+    with pytest.raises(ValueError):
+        st.temp_for_kill(1.0)
 
 
 def test_simple_average_degree_days():
@@ -142,11 +171,21 @@ def test_daily_extremes_validation():
 
 def test_stage_from_gdd():
     ms = fahrenheit_milestones(APPLE_RED_DELICIOUS_F)
-    assert stage_from_gdd(ms, 0) == ("silver_tip", 0.0)
-    stage, progress = stage_from_gdd(ms, (ms[1].gdd + ms[2].gdd) / 2)
-    assert stage == "green_tip"
-    assert progress == pytest.approx(0.5)
-    assert stage_from_gdd(ms, 9999) == ("post_bloom", 0.0)
+    early = stage_from_gdd(ms, 0)
+    assert (early.stage, early.progress, early.dormant) == ("silver_tip", 0.0, True)
+    mid = stage_from_gdd(ms, (ms[1].gdd + ms[2].gdd) / 2)
+    assert mid.stage == "green_tip"
+    assert mid.progress == pytest.approx(0.5)
+    assert not mid.dormant
+    late = stage_from_gdd(ms, 9999)
+    assert (late.stage, late.progress) == ("post_bloom", 0.0)
+
+
+def test_gdd_to_next():
+    ms = fahrenheit_milestones(APPLE_RED_DELICIOUS_F)
+    est = stage_from_gdd(ms, ms[3].gdd + 1)
+    assert est.gdd_to_next(ms) == pytest.approx(ms[4].gdd - ms[3].gdd - 1)
+    assert stage_from_gdd(ms, 9999).gdd_to_next(ms) is None
 
 
 def test_stage_from_gdd_requires_input():
@@ -156,4 +195,22 @@ def test_stage_from_gdd_requires_input():
 
 def test_milestones_order_independent():
     ms = [StageMilestone("b", 20), StageMilestone("a", 10)]
-    assert stage_from_gdd(ms, 15) == ("a", 0.5)
+    est = stage_from_gdd(ms, 15)
+    assert (est.stage, est.progress) == ("a", 0.5)
+
+
+def test_method_enum_accepts_strings():
+    assert DegreeDayModel(4.4, method="average").method is Method.AVERAGE
+
+
+def test_upper_threshold_must_exceed_base():
+    with pytest.raises(ValueError):
+        DegreeDayModel(10, upper_c=5)
+
+
+def test_apple_model_reaches_bloom_in_warm_spring():
+    days = _season(date(2025, 3, 1), 60, 3, 19)
+    est = apple_model(2025).estimate(days)
+    assert est.stage in {"full_bloom", "post_bloom", "first_bloom"}
+    cold = apple_model(2025).estimate(_season(date(2025, 1, 1), 30, -8, 2))
+    assert cold.dormant

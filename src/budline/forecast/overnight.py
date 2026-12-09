@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 
 from budline.numeric import least_squares, multiple_regression
 from budline.stations.readings import Reading
+from budline.stations.series import Series
 
 Z90 = 1.645
 
@@ -97,18 +98,28 @@ class CoolingCurve:
         return self.t0_c - self.k * math.sqrt(max(hours, 0.0))
 
 
-def fit_cooling_curve(readings: Sequence[Reading], sunset: datetime, min_points: int = 4) -> CoolingCurve:
-    pts = [
-        ((r.observed_at - sunset).total_seconds() / 3600.0, r.air_temp_c)
-        for r in readings
-        if r.air_temp_c is not None and r.observed_at >= sunset
-    ]
+def fit_cooling_curve(
+    readings: Sequence[Reading] | Series,
+    sunset: datetime,
+    min_points: int = 4,
+    smooth: timedelta | None = None,
+) -> CoolingCurve:
+    """Fit the sqrt-time curve to air temps since sunset.
+
+    smooth averages readings into buckets first; one minute loggers are noisy
+    enough on calm nights that the raw fit wanders.
+    """
+    series = readings if isinstance(readings, Series) else Series(readings)
+    after = series.since(sunset)
+    if smooth is not None:
+        pts = after.resample("air_temp_c", smooth, start=sunset)
+    else:
+        pts = after.values("air_temp_c")
     if len(pts) < min_points:
         raise ValueError(f"need {min_points} readings after sunset, have {len(pts)}")
-    xs = [math.sqrt(h) for h, _ in pts]
-    ys = [t for _, t in pts]
-    fit = least_squares(xs, ys)
-    return CoolingCurve(fit.intercept, -fit.slope, fit.r2, fit.residual_sd, max(h for h, _ in pts))
+    hours = [(t - sunset).total_seconds() / 3600.0 for t, _ in pts]
+    fit = least_squares([math.sqrt(h) for h in hours], [v for _, v in pts])
+    return CoolingCurve(fit.intercept, -fit.slope, fit.r2, fit.residual_sd, max(hours))
 
 
 def curve_projection(
@@ -141,29 +152,19 @@ def forecast_night(
     sunrise: datetime,
     readings: Sequence[Reading],
     formula: SiteFormula | None = None,
+    smooth: timedelta | None = None,
 ) -> OvernightForecast:
     if sunrise <= sunset:
         raise ValueError("sunrise must follow sunset")
     out = OvernightForecast(sunset, sunrise)
-    ordered = sorted((r for r in readings if r.air_temp_c is not None), key=lambda r: r.observed_at)
-    at_sunset = _nearest(ordered, sunset, timedelta(minutes=45))
+    series = Series(readings)
+    at_sunset = series.nearest(sunset, timedelta(minutes=45), field="air_temp_c")
     dew = at_sunset.resolved_dew_point() if at_sunset else None
     if formula is not None and at_sunset is not None and dew is not None:
         out.projections.append(site_projection(formula, at_sunset.air_temp_c, dew))
     try:
-        curve = fit_cooling_curve(ordered, sunset)
+        curve = fit_cooling_curve(series, sunset, smooth=smooth)
     except ValueError:
-        curve = None
-    if curve is not None:
-        out.projections.append(curve_projection(curve, sunset, sunrise, dew))
+        return out
+    out.projections.append(curve_projection(curve, sunset, sunrise, dew))
     return out
-
-
-def _nearest(readings: Sequence[Reading], when: datetime, tolerance: timedelta) -> Reading | None:
-    best: Reading | None = None
-    best_gap = tolerance
-    for r in readings:
-        gap = abs(r.observed_at - when)
-        if gap <= best_gap:
-            best, best_gap = r, gap
-    return best

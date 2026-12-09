@@ -42,6 +42,11 @@ class Toa5Importer:
     columns: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_COLUMNS))
     name: str = "toa5"
 
+    @staticmethod
+    def sniff(head: str) -> bool:
+        first = head.splitlines()[0] if head else ""
+        return first.startswith('"TOA5"') or first.startswith("TOA5,")
+
     def with_upper_sensor(self, column: str) -> Toa5Importer:
         cols = dict(self.columns)
         cols[column] = "upper_temp_c"

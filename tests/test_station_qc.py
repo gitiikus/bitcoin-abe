@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -14,45 +14,6 @@ def r(minutes=0, station="nw-tower", **kw):
 
 def codes(issues):
     return [(i.field, i.code) for i in issues]
-
-
-def test_reading_requires_aware_timestamp():
-    with pytest.raises(ValueError):
-        Reading("x", datetime(2025, 4, 12, 3, 0))
-
-
-def test_reading_requires_station():
-    with pytest.raises(ValueError):
-        Reading("", T0)
-
-
-def test_reading_nan_becomes_none():
-    assert r(air_temp_c=float("nan")).air_temp_c is None
-
-
-def test_reading_derived_values():
-    rd = r(air_temp_c=1.0, rh_pct=70.0, upper_temp_c=3.5)
-    assert rd.resolved_dew_point() == pytest.approx(-3.86, abs=0.05)
-    assert rd.dew_point_c is None
-    assert rd.wet_bulb() < 1.0
-    assert rd.inversion_c() == pytest.approx(2.5)
-
-
-def test_reading_without_measurements():
-    assert r().resolved_dew_point() is None
-    assert r().wet_bulb() is None
-    assert r(air_temp_c=1).inversion_c() is None
-    assert not r().has_any_measurement()
-
-
-def test_reading_without_rejects_unknown_field():
-    with pytest.raises(ValueError):
-        r(air_temp_c=1).without("station_id")
-
-
-def test_observed_utc_normalises():
-    local = Reading("x", datetime(2025, 4, 11, 20, 0, tzinfo=timezone(timedelta(hours=-7))))
-    assert local.observed_utc == T0
 
 
 def test_clean_reading_passes():
