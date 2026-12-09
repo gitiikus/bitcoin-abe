@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import select
@@ -11,8 +12,7 @@ from budline.api.routers.common import farm_for
 from budline.api.schemas import AuditOut, ContactIn, ContactOut, IssuedTokenOut, MemberIn, MemberOut
 from budline.auth import Action
 from budline.auth import tokens as token_store
-from budline.db.models import ApiTokenRow, BlockRow, ContactRow, EquipmentRow, MembershipRow, StationRow
-from budline.telemetry import equipment_for_controller
+from budline.db.models import ApiTokenRow, ContactRow
 
 router = APIRouter(prefix="/farms/{farm_id}", tags=["admin"])
 
@@ -103,26 +103,23 @@ def remove_member(farm_id: int, email: str, session: SessionDep, principal: Prin
         raise HTTPException(status.HTTP_404_NOT_FOUND, "not a member") from None
 
 
-@router.post("/stations/{code}/token", response_model=IssuedTokenOut, status_code=status.HTTP_201_CREATED)
-def station_token(farm_id: int, code: str, request: Request, session: SessionDep, principal: PrincipalDep, now: NowDep):
-    farm_for(session, principal, farm_id, Action.MANAGE_TOKENS)
-    issued = token_store.issue_station_token(session, request.app.state.settings.secret_key, farm_id, code)
-    audit.record(session, now, principal.label, "token.issue", f"station:{code}", farm_id, token_id=issued.row.id)
-    return IssuedTokenOut(id=issued.row.id, label=issued.row.label, token=issued.plaintext)
-
-
-@router.post("/controllers/{controller_id}/token", response_model=IssuedTokenOut, status_code=status.HTTP_201_CREATED)
-def controller_token(
-    farm_id: int, controller_id: str, request: Request, session: SessionDep, principal: PrincipalDep, now: NowDep
+@router.post("/{kind}/{code}/token", response_model=IssuedTokenOut, status_code=status.HTTP_201_CREATED)
+def device_token(
+    farm_id: int,
+    kind: Literal["stations", "controllers"],
+    code: str,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    now: NowDep,
 ):
     farm_for(session, principal, farm_id, Action.MANAGE_TOKENS)
-    eq = equipment_for_controller(session, controller_id)
-    if eq is None or session.get(BlockRow, eq.block_id).farm_id != farm_id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "controller not found")
-    issued = token_store.issue_controller_token(session, request.app.state.settings.secret_key, controller_id)
-    audit.record(
-        session, now, principal.label, "token.issue", f"controller:{controller_id}", farm_id, token_id=issued.row.id
-    )
+    device = kind.removesuffix("s")
+    try:
+        issued = token_store.issue_device_token(session, request.app.state.settings.secret_key, farm_id, device, code)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc.args[0])) from None
+    audit.record(session, now, principal.label, "token.issue", f"{device}:{code}", farm_id, token_id=issued.row.id)
     return IssuedTokenOut(id=issued.row.id, label=issued.row.label, token=issued.plaintext)
 
 
@@ -130,21 +127,7 @@ def controller_token(
 def revoke_token(farm_id: int, token_id: int, session: SessionDep, principal: PrincipalDep, now: NowDep):
     farm_for(session, principal, farm_id, Action.MANAGE_TOKENS)
     row = session.get(ApiTokenRow, token_id)
-    belongs = False
-    if row is not None and row.station_id is not None:
-        st = session.get(StationRow, row.station_id)
-        belongs = st is not None and st.farm_id == farm_id
-    elif row is not None and row.equipment_id is not None:
-        eq = session.get(EquipmentRow, row.equipment_id)
-        belongs = eq is not None and session.get(BlockRow, eq.block_id).farm_id == farm_id
-    elif row is not None and row.user_id is not None:
-        belongs = (
-            session.scalar(
-                select(MembershipRow.id).where(MembershipRow.user_id == row.user_id, MembershipRow.farm_id == farm_id)
-            )
-            is not None
-        )
-    if not belongs:
+    if row is None or farm_id not in token_store.token_farms(session, row):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "token not found")
     if token_store.revoke(session, token_id, now):
         audit.record(session, now, principal.label, "token.revoke", f"token:{token_id}", farm_id)

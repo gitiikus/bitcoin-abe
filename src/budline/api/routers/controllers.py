@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from budline import commands
 from budline.api.deps import NowDep, PrincipalDep, SessionDep
 from budline.auth import Action
 from budline.db.models import BlockRow
@@ -32,24 +33,54 @@ class TelemetryBatch(BaseModel):
 
 
 class TelemetryOut(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     stored: int
     out_of_order: int
     run: str
     notes: list[str]
 
 
-@router.post("/telemetry", response_model=TelemetryOut, status_code=status.HTTP_202_ACCEPTED)
-def push_telemetry(controller_id: str, batch: TelemetryBatch, session: SessionDep, principal: PrincipalDep,
-                   now: NowDep):
+def _controller(session, principal, controller_id: str):
     eq = equipment_for_controller(session, controller_id)
     farm_id = session.get(BlockRow, eq.block_id).farm_id if eq is not None else None
     if eq is None or not principal.can(Action.PUSH_TELEMETRY, farm_id, station=controller_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "controller not found")
-    future = [r for r in batch.reports if r.reported_at > now + CLOCK_SKEW]
-    if future:
-        detail = "reports from the future; check the controller clock"
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail)
+    return eq
+
+
+class PendingCommand(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    action: str
+    expires_at: datetime
+
+
+class AckIn(BaseModel):
+    ok: bool
+    detail: str | None = Field(None, max_length=200)
+
+
+@router.get("/commands", response_model=list[PendingCommand])
+def poll_commands(controller_id: str, session: SessionDep, principal: PrincipalDep, now: NowDep):
+    _controller(session, principal, controller_id)
+    return commands.poll(session, controller_id, now)
+
+
+@router.post("/commands/{command_id}/ack", status_code=status.HTTP_204_NO_CONTENT)
+def ack_command(controller_id: str, command_id: int, body: AckIn, session: SessionDep, principal: PrincipalDep,
+                now: NowDep):
+    _controller(session, principal, controller_id)
+    commands.acknowledge(session, controller_id, command_id, body.ok, now, body.detail)
+
+
+@router.post("/telemetry", response_model=TelemetryOut, status_code=status.HTTP_202_ACCEPTED)
+def push_telemetry(controller_id: str, batch: TelemetryBatch, session: SessionDep, principal: PrincipalDep,
+                   now: NowDep):
+    eq = _controller(session, principal, controller_id)
+    if any(r.reported_at > now + CLOCK_SKEW for r in batch.reports):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "reports from the future; check controller clock")
     result = record(session, eq, [Report(**r.model_dump()) for r in batch.reports])
-    return TelemetryOut(stored=result.stored, out_of_order=result.out_of_order, run=result.run_change.value,
-                        notes=result.notes)
+    return TelemetryOut(**{**result.__dict__, "run": result.run_change.value})
 

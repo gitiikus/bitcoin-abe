@@ -9,7 +9,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from budline.db.models import ApiTokenRow, EquipmentRow, StationRow
+from budline.db.models import ApiTokenRow, BlockRow, EquipmentRow, MembershipRow, StationRow
 
 PREFIX_LEN = 8
 TOKEN_TAG = "bdl"
@@ -88,15 +88,33 @@ def revoke(session: Session, token_id: int, now: datetime) -> bool:
     return True
 
 
-def issue_station_token(session: Session, pepper: str, farm_id: int, code: str) -> IssuedToken:
-    station = session.scalar(select(StationRow).where(StationRow.farm_id == farm_id, StationRow.code == code))
-    if station is None or not station.active:
-        raise LookupError(f"station {code!r} not found")
-    return issue(session, pepper, f"logger {code}", [], station_id=station.id)
+def issue_device_token(session: Session, pepper: str, farm_id: int, kind: str, code: str) -> IssuedToken:
+    """Token for a station logger (kind 'station') or an equipment controller ('controller') on one farm."""
+    if kind == "station":
+        st = session.scalar(select(StationRow).where(StationRow.farm_id == farm_id, StationRow.code == code))
+        if st is None or not st.active:
+            raise LookupError(f"station {code!r} not found")
+        return issue(session, pepper, f"logger {code}", [], station_id=st.id)
+    eq = session.scalar(
+        select(EquipmentRow)
+        .join(BlockRow, BlockRow.id == EquipmentRow.block_id)
+        .where(EquipmentRow.controller_id == code, BlockRow.farm_id == farm_id, EquipmentRow.retired_at.is_(None))
+    )
+    if eq is None:
+        raise LookupError(f"controller {code!r} not found")
+    return issue(session, pepper, f"controller {code}", [], equipment_id=eq.id)
 
 
-def issue_controller_token(session: Session, pepper: str, controller_id: str) -> IssuedToken:
-    eq = session.scalar(select(EquipmentRow).where(EquipmentRow.controller_id == controller_id))
-    if eq is None or eq.retired_at is not None:
-        raise LookupError(f"controller {controller_id!r} not found")
-    return issue(session, pepper, f"controller {controller_id}", [], equipment_id=eq.id)
+def token_farms(session: Session, row: ApiTokenRow) -> set[int]:
+    """Farms a token belongs to, for deciding who may revoke it."""
+    if row.station_id is not None:
+        return set(session.scalars(select(StationRow.farm_id).where(StationRow.id == row.station_id)))
+    if row.equipment_id is not None:
+        return set(
+            session.scalars(
+                select(BlockRow.farm_id)
+                .join(EquipmentRow, EquipmentRow.block_id == BlockRow.id)
+                .where(EquipmentRow.id == row.equipment_id)
+            )
+        )
+    return set(session.scalars(select(MembershipRow.farm_id).where(MembershipRow.user_id == row.user_id)))

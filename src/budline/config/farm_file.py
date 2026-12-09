@@ -26,6 +26,7 @@ class FarmSection(_Strict):
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
     forecast_url: str | None = Field(None, pattern=r"^(https?|file)://\S+$")
+    auto_control: bool = False
 
 
 class StationEntry(_Strict):
@@ -185,6 +186,7 @@ class Farm:
     lat: float
     lon: float
     forecast_url: str | None = None
+    auto_control: bool = False
     stations: dict[str, StationEntry] = field(default_factory=dict)
     blocks: dict[str, Block] = field(default_factory=dict)
     water: dict[str, WaterSource] = field(default_factory=dict)
@@ -222,7 +224,9 @@ def parse_farm(data: dict, registry: TableRegistry = DEFAULT_TABLES) -> Farm:
     if problems:
         raise FarmFileError(problems)
 
-    farm = Farm(model.farm.name, tz, model.farm.lat, model.farm.lon, model.farm.forecast_url)
+    farm = Farm(
+        model.farm.name, tz, model.farm.lat, model.farm.lon, model.farm.forecast_url, model.farm.auto_control
+    )
     farm.stations = {s.id: s for s in model.stations}
     for w in model.water_sources:
         stored = w.stored_m3 if w.stored_m3 is not None else float("inf")

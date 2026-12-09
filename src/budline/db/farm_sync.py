@@ -46,7 +46,14 @@ def sync_farm(session: Session, farm: Farm, now: datetime | None = None) -> Sync
     now = now or datetime.now(UTC)
     row = session.scalar(select(FarmRow).where(FarmRow.name == farm.name))
     if row is None:
-        row = FarmRow(name=farm.name, timezone=str(farm.tz), lat=farm.lat, lon=farm.lon, forecast_url=farm.forecast_url)
+        row = FarmRow(
+            name=farm.name,
+            timezone=str(farm.tz),
+            lat=farm.lat,
+            lon=farm.lon,
+            forecast_url=farm.forecast_url,
+            auto_control=farm.auto_control,
+        )
         session.add(row)
         session.flush()
         report = SyncReport(row.id, created=[f"farm:{farm.name}"])
@@ -60,6 +67,7 @@ def sync_farm(session: Session, farm: Farm, now: datetime | None = None) -> Sync
             lat=farm.lat,
             lon=farm.lon,
             forecast_url=farm.forecast_url,
+            auto_control=farm.auto_control,
         )
     stations = _sync_stations(session, row.id, farm, report)
     _sync_blocks(session, row.id, farm, stations, report, now)

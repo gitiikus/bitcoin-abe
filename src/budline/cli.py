@@ -136,8 +136,7 @@ def evaluate(farm: str) -> None:
 
     with state.db.transaction() as s:
         f = _farm(s, farm)
-        stale = timedelta(minutes=state.settings.stale_station_minutes)
-        for a, _ in evaluate_farm(s, f.id, now(), stale_after=stale):
+        for a, _ in evaluate_farm(s, f.id, now(), settings=state.settings):
             temp = f"{a.canopy.temp_c:.1f}C" if a.canopy.temp_c is not None else "n/a"
             starts = ",".join(a.to_start()) or "-"
             typer.echo(f"{a.block_id:12} {a.level.label:14} canopy {temp:>7}  T10 {a.threshold.t10_c:.1f}C  "
@@ -215,7 +214,7 @@ def token_issue(
             if farm is None:
                 raise typer.BadParameter("--station needs --farm")
             try:
-                issued = tokens.issue_station_token(s, state.settings.secret_key, _farm(s, farm).id, station)
+                issued = tokens.issue_device_token(s, state.settings.secret_key, _farm(s, farm).id, "station", station)
             except LookupError as exc:
                 raise typer.BadParameter(str(exc.args[0])) from None
     typer.echo(issued.plaintext)

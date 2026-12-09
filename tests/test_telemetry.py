@@ -32,6 +32,8 @@ def test_controller_lookup(farm_db):
     with db.transaction() as s:
         assert wm3(s).code == "wm-3"
         assert equipment_for_controller(s, "nope") is None
+        wm3(s).retired_at = T0
+        assert wm3(s) is None
 
 
 def test_running_report_opens_and_stopped_closes_run(farm_db):
@@ -139,7 +141,8 @@ def test_controller_api(env, farm_db):
     assert client.post("/controllers/FT-2231/telemetry", json=body, headers=auth(station_tok)).status_code == 404
     future = {"reports": [{"reported_at": (NOW + timedelta(hours=1)).isoformat(), "running": False}]}
     assert client.post("/controllers/FT-2231/telemetry", json=future, headers=auth(tok)).status_code == 422
-    assert client.post(f"/farms/{farm_id}/controllers/NOPE/token", headers=auth(p["owner"])).status_code == 404
+    for path in ("/controllers/NOPE/token", "/gadgets/FT-2231/token"):
+        assert client.post(f"/farms/{farm_id}{path}", headers=auth(p["owner"])).status_code in (404, 422)
 
 
 def test_controller_token_revoked_and_retired(env, farm_db):

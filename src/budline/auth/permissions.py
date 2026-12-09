@@ -50,7 +50,6 @@ MIN_ROLE: dict[Action, Role] = {
     Action.SYNC_FARM: Role.MANAGER,
     Action.MANAGE_MEMBERS: Role.OWNER,
     Action.MANAGE_TOKENS: Role.OWNER,
-    Action.PUSH_TELEMETRY: Role.MANAGER,
 }
 
 BLOCK_SCOPED = frozenset({Action.VIEW, Action.ACK_ALERT, Action.RUN_EQUIPMENT, Action.RECORD_STAGE})
@@ -99,9 +98,10 @@ class Principal:
         if self.device is not None:
             return self.device.allows(action, farm_id, station)
         if self.is_admin:
-            return True
+            return action in MIN_ROLE
+        needed = MIN_ROLE.get(action)
         grant = self.grants.get(farm_id)
-        if grant is None or grant.role < MIN_ROLE[action]:
+        if needed is None or grant is None or grant.role < needed:
             return False
         if action in BLOCK_SCOPED:
             return grant.covers(block)

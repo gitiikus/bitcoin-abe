@@ -119,6 +119,11 @@ def test_controller_principal_only_pushes_own_telemetry():
     assert not p.can(Action.PUSH_READINGS, 1, station="wm3")
 
 
+def test_people_never_push_telemetry():
+    assert not principal(Role.OWNER).can(Action.PUSH_TELEMETRY, 1, station="wm3")
+    assert not Principal("root", user_id=9, is_admin=True).can(Action.PUSH_TELEMETRY, 1)
+
+
 def test_require_raises():
     with pytest.raises(Forbidden, match="may not sync_farm on farm 1"):
         principal(Role.VIEWER).require(Action.SYNC_FARM, 1)

@@ -59,7 +59,7 @@ def equipment_for_controller(session: Session, controller_id: str) -> EquipmentR
     return eq
 
 
-def _latest(session: Session, eq: EquipmentRow) -> TelemetryRow | None:
+def latest_report(session: Session, eq: EquipmentRow) -> TelemetryRow | None:
     return session.scalar(
         select(TelemetryRow)
         .where(TelemetryRow.equipment_id == eq.id)
@@ -81,7 +81,9 @@ def record(
     """
     limits = limits or TelemetryLimits()
     result = TelemetryResult()
-    latest = _latest(session, eq)
+    farm_id = session.scalar(select(BlockRow.farm_id).where(BlockRow.id == eq.block_id))
+    target = f"equipment:{eq.code}"
+    latest = latest_report(session, eq)
     newest_at = latest.reported_at if latest else None
     for r in sorted(reports, key=lambda x: x.reported_at):
         session.add(
@@ -103,26 +105,22 @@ def record(
         newest_at = r.reported_at
         turning = r.running and (r.rpm is None or r.rpm >= limits.min_running_rpm)
         run = open_run(session, eq)
-        target = f"equipment:{eq.code}"
         if turning and run is None:
             if eq.out_of_service:
                 result.notes.append("running while marked out of service")
             session.add(EquipmentRunRow(equipment_id=eq.id, started_at=r.reported_at, started_by=CONTROLLER_ACTOR))
             session.flush()
-            audit.record(session, r.reported_at, CONTROLLER_ACTOR, "equipment.start", target, _farm_id(session, eq))
+            audit.record(session, r.reported_at, CONTROLLER_ACTOR, "equipment.start", target, farm_id)
             result.run_change = RunChange.OPENED
         elif not turning and run is not None:
             run.stopped_at = r.reported_at
             run.stop_reason = r.fault or "controller reported stopped"
-            audit.record(session, r.reported_at, CONTROLLER_ACTOR, "equipment.stop", target, _farm_id(session, eq),
-                         reason=run.stop_reason)
+            audit.record(
+                session, r.reported_at, CONTROLLER_ACTOR, "equipment.stop", target, farm_id, reason=run.stop_reason
+            )
             result.run_change = RunChange.CLOSED
     session.flush()
     return result
-
-
-def _farm_id(session: Session, eq: EquipmentRow) -> int:
-    return session.scalar(select(BlockRow.farm_id).where(BlockRow.id == eq.block_id))
 
 
 def equipment_signals(session: Session, farm_id: int, now: datetime, limits: TelemetryLimits | None = None):

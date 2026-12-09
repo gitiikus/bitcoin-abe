@@ -6,6 +6,7 @@ from datetime import timedelta
 from budline.alerts import AlertKind, AlertPolicy, due_escalations, frost_signals, reconcile, station_signals
 from budline.alerts.channels import Transport
 from budline.alerts.sender import SendPolicy, send_due
+from budline.commands import auto_commands
 from budline.evaluation import evaluate_farm
 from budline.jobs.handlers.common import changes, farm_of, kick_sender
 from budline.jobs.worker import JobContext
@@ -20,12 +21,13 @@ def _kick_sender(ctx: JobContext, outcomes) -> None:
 
 def run_evaluate_farm(ctx: JobContext) -> dict:
     farm = farm_of(ctx)
-    stale = timedelta(minutes=ctx.settings.stale_station_minutes)
-    results = evaluate_farm(ctx.session, farm.id, ctx.now, stale_after=stale)
+    results = evaluate_farm(ctx.session, farm.id, ctx.now, settings=ctx.settings)
     assessments = [a for a, _ in results]
     outcomes = reconcile(ctx.session, farm.id, frost_signals(assessments), ctx.now, kinds=[AlertKind.FROST])
     _kick_sender(ctx, outcomes)
+    sent = auto_commands(ctx.session, farm.id, assessments, ctx.now) if farm.auto_control else []
     return {
+        "commands": [f"{c.action}:{c.equipment_id}" for c in sent],
         "blocks": len(results),
         "levels": {a.block_id: a.level.label for a in assessments},
         "alerts": changes(outcomes),

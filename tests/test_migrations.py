@@ -91,3 +91,20 @@ def test_0009_backfills_delivery_farm_and_downgrades(tmp_path):
     downgrade(db.engine, "0008")
     with db.engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM deliveries")).scalar() == 1
+
+
+def test_parent_table_rebuild_keeps_children(tmp_path):
+    from sqlalchemy import text
+
+    db = fresh(tmp_path)
+    upgrade(db.engine, "0010")
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO farms (name, timezone, lat, lon, created_at) VALUES ('F','UTC',1,1,'2025-01-01')")
+        )
+        conn.execute(text("INSERT INTO stations (farm_id, code, format, elevation_m, canopy_height_m, "
+                          "upper_height_m, active) VALUES (1,'s','push',0,1.5,10,1)"))
+    upgrade(db.engine)
+    with db.engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM stations")).scalar() == 1
+        assert conn.execute(text("PRAGMA foreign_keys")).scalar() == 1

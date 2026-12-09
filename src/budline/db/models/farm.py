@@ -18,6 +18,7 @@ class FarmRow(Base):
     lat: Mapped[float] = mapped_column(Float)
     lon: Mapped[float] = mapped_column(Float)
     forecast_url: Mapped[str | None] = mapped_column(String(300))
+    auto_control: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
     stations: Mapped[list[StationRow]] = relationship(back_populates="farm", cascade="all, delete-orphan")

@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from budline.config.settings import Settings
 from budline.db import readings as repo
 from budline.db.farm_sync import load_blocks
 from budline.db.models import (
@@ -156,8 +157,9 @@ def evaluate_farm(
     farm_id: int,
     now: datetime,
     registry: TableRegistry = DEFAULT_TABLES,
-    stale_after: timedelta = timedelta(minutes=20),
+    settings: Settings | None = None,
 ) -> list[tuple[Assessment, AssessmentRow]]:
+    settings = settings or Settings()
     snap = FarmSnapshot.load(session, farm_id, now)
     in_night = snap.night.contains(now)
     sunrise = latest_sunrise(snap.night, now, snap.farm.lat, snap.farm.lon)
@@ -167,12 +169,8 @@ def evaluate_farm(
         pk = snap.block_pks[code]
         primary = _primary_station_pk(snap, block)
         stage = current_stage(session, pk, block, registry, now, ZoneInfo(snap.farm.timezone), primary)
-        ctx = EvaluationContext(
-            now=now,
-            sunrise=sunrise,
-            running=running_equipment(session, pk),
-            registry=registry,
-            stale_after=stale_after,
+        ctx = EvaluationContext.from_settings(
+            settings, now, sunrise=sunrise, running=running_equipment(session, pk), registry=registry,
             sensor_heights=snap.heights,
         )
         projection = _projection(block, snap.stations, snap.night, external) if in_night else None
