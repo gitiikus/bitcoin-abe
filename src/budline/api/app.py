@@ -20,6 +20,9 @@ def create_app(
     clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
+    problems = settings.check_production()
+    if problems:
+        raise RuntimeError("refusing to start: " + "; ".join(problems))
     app = FastAPI(title="budline", version=__version__)
     app.state.settings = settings
     app.state.db = db or Database.from_settings(settings)

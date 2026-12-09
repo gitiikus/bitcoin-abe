@@ -180,9 +180,6 @@ class Farm:
     water: dict[str, WaterSource] = field(default_factory=dict)
     zone_sources: dict[str, str] = field(default_factory=dict)
 
-    def blocks_for_station(self, station_id: str) -> list[Block]:
-        return [b for b in self.blocks.values() if any(s.station_id == station_id for s in b.stations)]
-
 
 def _format_errors(err: ValidationError) -> list[str]:
     out = []

@@ -16,12 +16,12 @@ from budline.phenology.degree_days import (
     DegreeDayModel,
     Method,
     StageMilestone,
-    apple_model,
     fahrenheit_milestones,
     simple_average,
     single_sine,
     stage_from_gdd,
 )
+from budline.phenology.estimate import apple_model
 
 
 def test_known_crops_listed():

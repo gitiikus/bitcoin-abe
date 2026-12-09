@@ -32,6 +32,7 @@ def _sqlite_pragmas(dbapi_conn, _record) -> None:
 
 class Database:
     def __init__(self, url: str, echo: bool = False) -> None:
+        self.single_connection = url in ("sqlite://", "sqlite:///:memory:")
         self.engine = make_engine(url, echo)
         self._factory = sessionmaker(self.engine, expire_on_commit=False)
 

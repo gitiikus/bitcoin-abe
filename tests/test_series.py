@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from budline.stations import Reading
-from budline.stations.series import Series, by_station
+from budline.stations.series import Series
 
 T0 = datetime(2025, 4, 12, 8, 0, tzinfo=UTC)
 
@@ -71,9 +71,3 @@ def test_resample(series):
     assert Series().resample("air_temp_c", timedelta(minutes=5)) == []
     shifted = series.resample("air_temp_c", timedelta(minutes=30), start=T0 + timedelta(minutes=5))
     assert shifted[0] == (T0 + timedelta(minutes=5), 1.5)
-
-
-def test_by_station():
-    groups = by_station([rd(0, 1, station="a"), rd(0, 2, station="b"), rd(5, 3, station="a")])
-    assert sorted(groups) == ["a", "b"]
-    assert len(groups["a"]) == 2

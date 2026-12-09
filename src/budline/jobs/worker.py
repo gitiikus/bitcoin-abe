@@ -157,6 +157,8 @@ class Worker:
         Returns False if the lease could not be renewed, in which case the job
         may already have been handed to someone else.
         """
+        if self.db.single_connection:
+            return True
         try:
             with self.db.transaction() as s:
                 job = s.get(JobRow, job_id)

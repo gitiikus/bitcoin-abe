@@ -195,12 +195,6 @@ class QualityControl:
         for r in sorted(readings, key=lambda x: (x.station_id, x.observed_at)):
             yield self.check(r, now)
 
-    def reset(self, station_id: str | None = None) -> None:
-        if station_id is None:
-            self._history.clear()
-        else:
-            self._history.pop(station_id, None)
-
     def _spiked(self, last: Reading | None, reading: Reading, name: str, max_step: float) -> bool:
         if last is None:
             return False

@@ -10,7 +10,14 @@ from sqlalchemy.orm import Session
 
 from budline.db.models import FarmRow, ScheduleStateRow
 from budline.jobs import queue
-from budline.jobs.handlers import ESCALATE, EVALUATE_FARM, PURGE_JOBS, SEND_DELIVERIES, STATION_CHECK
+from budline.jobs.handlers import (
+    ESCALATE,
+    EVALUATE_FARM,
+    PURGE_JOBS,
+    ROLLUP_DAYS,
+    SEND_DELIVERIES,
+    STATION_CHECK,
+)
 from budline.solar import night_for
 
 
@@ -50,6 +57,7 @@ DEFAULT_TASKS: tuple[Task, ...] = (
     Task("escalate", ESCALATE, timedelta(minutes=2), timedelta(minutes=10), priority=20),
     Task("send", SEND_DELIVERIES, timedelta(minutes=1), timedelta(minutes=5), priority=10, per_farm=False),
     Task("purge", PURGE_JOBS, None, None, per_farm=False, daily_at=time(11, 0)),
+    Task("rollup", ROLLUP_DAYS, timedelta(hours=6), timedelta(hours=6), priority=150),
 )
 
 

@@ -175,3 +175,12 @@ def purge_finished(session: Session, older_than: datetime) -> int:
 
 def counts_by_status(session: Session) -> dict[str, int]:
     return dict(session.execute(select(JobRow.status, func.count()).group_by(JobRow.status)).all())
+
+
+def oldest_waiting(session: Session) -> JobRow | None:
+    return session.scalar(
+        select(JobRow)
+        .where(JobRow.status.in_((JobStatus.QUEUED.value, JobStatus.FAILED.value)))
+        .order_by(JobRow.run_at)
+        .limit(1)
+    )

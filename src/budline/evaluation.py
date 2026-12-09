@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -22,18 +22,70 @@ from budline.engine import Assessment, Block, EvaluationContext, StageState, eva
 from budline.forecast import forecast_night
 from budline.operations import latest_observation
 from budline.phenology import DEFAULT_TABLES, TableRegistry
+from budline.phenology.estimate import anchored_estimate, model_for
+from budline.rollups import daily_extremes
 from budline.solar import Night, latest_sunrise, night_for
 from budline.stations.series import Series
 
 LOOKBACK = timedelta(hours=14)
 
 
-def current_stage(session: Session, block_pk: int, block: Block, registry: TableRegistry) -> StageState:
+MIN_MODEL_COVERAGE = 0.8
+
+
+def current_stage(
+    session: Session,
+    block_pk: int,
+    block: Block,
+    registry: TableRegistry,
+    now: datetime | None = None,
+    tz: ZoneInfo | None = None,
+    station_pk: int | None = None,
+) -> StageState:
+    """Best guess at the block's stage today.
+
+    A scouted stage is the anchor and the degree days since then move it
+    forward. With no scouting, the crop model runs from its biofix. Either
+    way the model is only trusted when the rolled-up station days cover most
+    of the span; otherwise the last scouted stage (or the first stage) stands.
+    """
     obs = latest_observation(session, block_pk)
+    table = block.table(registry)
+    fallback = (
+        StageState(obs.stage, obs.progress, obs.observed_at, obs.source)
+        if obs is not None
+        else StageState(table.stages[0].code, 0.0, None, "default")
+    )
+    if now is None or tz is None or station_pk is None:
+        return fallback
+    today = now.astimezone(tz).date()
+    pm = model_for(block.crop, today.year)
+    if pm is None:
+        return fallback
     if obs is not None:
-        return StageState(obs.stage, obs.progress, obs.observed_at, obs.source)
-    first = block.table(registry).stages[0]
-    return StageState(first.code, 0.0, None, "default")
+        first = obs.observed_at.astimezone(tz).date() + timedelta(days=1)
+    else:
+        first = pm.model.biofix or date(today.year, 1, 1)
+    last = today - timedelta(days=1)
+    if last < first:
+        return fallback
+    days = daily_extremes(session, station_pk, first, last)
+    span = (last - first).days + 1
+    if len(days) < MIN_MODEL_COVERAGE * span:
+        return fallback
+    if obs is not None:
+        est = anchored_estimate(pm, obs.stage, obs.progress, days)
+        source = "scout+model"
+    else:
+        est = pm.estimate(days)
+        source = "model"
+    if est is None:
+        return fallback
+    try:
+        table.stage(est.stage)
+    except KeyError:
+        return fallback
+    return StageState(est.stage, round(est.progress, 3), obs.observed_at if obs else None, source)
 
 
 def running_equipment(session: Session, block_pk: int) -> dict[str, datetime]:
@@ -55,6 +107,7 @@ class FarmSnapshot:
     stations: dict[str, Series]
     heights: dict[str, tuple[float, float]]
     night: Night
+    station_pks: dict[str, int]
 
     @classmethod
     def load(cls, session: Session, farm_id: int, now: datetime) -> FarmSnapshot:
@@ -68,16 +121,18 @@ class FarmSnapshot:
             ).all()
         )
         codes = {link.station_id for b in blocks.values() for link in b.stations}
-        heights_q = select(StationRow.code, StationRow.canopy_height_m, StationRow.upper_height_m).where(
+        station_q = select(StationRow.code, StationRow.id, StationRow.canopy_height_m, StationRow.upper_height_m).where(
             StationRow.farm_id == farm_id
         )
+        station_rows = session.execute(station_q).all()
         return cls(
             farm=farm,
             blocks=blocks,
             block_pks=pks,
             stations=repo.series_for(session, farm_id, codes, now - LOOKBACK, now),
-            heights={code: (c, u) for code, c, u in session.execute(heights_q).all()},
+            heights={code: (c, u) for code, _, c, u in station_rows},
             night=night_for(now, farm.lat, farm.lon, ZoneInfo(farm.timezone)),
+            station_pks={code: pk for code, pk, _, _ in station_rows},
         )
 
 
@@ -108,7 +163,8 @@ def evaluate_farm(
     out = []
     for code, block in sorted(snap.blocks.items()):
         pk = snap.block_pks[code]
-        stage = current_stage(session, pk, block, registry)
+        primary = _primary_station_pk(snap, block)
+        stage = current_stage(session, pk, block, registry, now, ZoneInfo(snap.farm.timezone), primary)
         ctx = EvaluationContext(
             now=now,
             sunrise=sunrise,
@@ -122,6 +178,14 @@ def evaluate_farm(
         out.append((a, _store(session, pk, a, stage, now)))
     session.flush()
     return out
+
+
+def _primary_station_pk(snap: FarmSnapshot, block: Block) -> int | None:
+    for link in sorted(block.stations, key=lambda x: -x.weight):
+        pk = snap.station_pks.get(link.station_id)
+        if pk is not None:
+            return pk
+    return None
 
 
 def _projection(block: Block, stations: Mapping[str, Series], night):

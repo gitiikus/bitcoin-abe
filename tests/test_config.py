@@ -80,7 +80,6 @@ def test_load_farm_fixture(hillside_farm):
     assert c2.heaters[0].burn_limit.total_seconds() == 8 * 3600
     assert farm.water["upper-pond"].stored_m3 == 4800
     assert farm.zone_sources == {"z7a": "upper-pond"}
-    assert [b.block_id for b in farm.blocks_for_station("nw-tower")] == ["b7", "c2"]
 
 
 def test_unlimited_water_when_storage_missing():

@@ -40,6 +40,11 @@ state = _State()
 @app.callback()
 def _setup(config: ConfigOpt = None) -> None:
     state.settings = load_settings(config)
+    problems = state.settings.check_production()
+    if problems:
+        for p in problems:
+            typer.echo(f"config: {p}", err=True)
+        raise typer.Exit(3)
     state.db = Database.from_settings(state.settings)
 
 
@@ -262,6 +267,20 @@ def scheduler(once: Annotated[bool, typer.Option("--once")] = False) -> None:
         typer.echo("queued " + (", ".join(report.enqueued) or "nothing"))
         return
     sched.run_forever(state.db, now, time.sleep, _Stopper().install())
+
+
+@app.command("jobs")
+def jobs_status() -> None:
+    """Queue counts by status, oldest waiting job first."""
+    from budline.jobs.queue import counts_by_status, oldest_waiting
+
+    with state.db.transaction() as s:
+        counts = counts_by_status(s)
+        oldest = oldest_waiting(s)
+    for status_name in ("queued", "running", "failed", "dead", "done", "cancelled"):
+        typer.echo(f"{status_name:9} {counts.get(status_name, 0)}")
+    if oldest is not None:
+        typer.echo(f"oldest waiting: {oldest.kind} since {oldest.run_at.isoformat(timespec='minutes')}")
 
 
 @app.command("serve")

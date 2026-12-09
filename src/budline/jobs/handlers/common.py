@@ -10,6 +10,7 @@ STATION_CHECK = "station_check"
 ESCALATE = "escalate_alerts"
 SEND_DELIVERIES = "send_deliveries"
 PURGE_JOBS = "purge_jobs"
+ROLLUP_DAYS = "rollup_days"
 
 
 def farm_of(ctx: JobContext) -> FarmRow:

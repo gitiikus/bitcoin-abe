@@ -133,3 +133,11 @@ def test_station_health_endpoint(env):
     client, farm_id, p = env
     got = client.get(f"/farms/{farm_id}/stations/health", headers=auth(p["viewer"])).json()
     assert {g["code"]: g["status"] for g in got} == {"hilltop": "never_seen", "nw-tower": "never_seen"}
+
+
+def test_app_refuses_prod_without_secret(db):
+    from budline.api.app import create_app
+    from budline.config import Settings
+
+    with pytest.raises(RuntimeError, match="secret_key"):
+        create_app(Settings(environment="prod"), db)

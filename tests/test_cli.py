@@ -31,7 +31,7 @@ def cli(tmp_path):
 
 
 def test_db_status(cli):
-    assert "head 0004" in cli("db", "status").output
+    assert "head 0005" in cli("db", "status").output
 
 
 def test_farm_sync_and_list(cli):
@@ -110,3 +110,18 @@ def test_evaluate_and_worker_once(cli):
     sched = cli("scheduler", "--once").output
     assert "queued" in sched
     assert "ran" in cli("worker", "--once").output
+
+
+def test_jobs_status(cli):
+    cli("scheduler", "--once")
+    out = cli("jobs").output
+    assert "queued" in out
+    assert "oldest waiting:" in out
+
+
+def test_prod_config_problems_stop_the_cli(tmp_path):
+    cfg = tmp_path / "prod.toml"
+    cfg.write_text('[budline]\nenvironment = "prod"\n')
+    result = CliRunner().invoke(app, ["--config", str(cfg), "farm", "list"])
+    assert result.exit_code == 3
+    assert "secret_key" in result.output

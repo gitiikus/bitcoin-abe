@@ -65,13 +65,6 @@ def test_frost_night_spans_midnight():
     assert night.hours_since_sunset(night.sunset + timedelta(minutes=90)) == 1.5
 
 
-def test_frost_night_length_from_sun_times():
-    st = sun_times(date(2025, 4, 12), *WENATCHEE)
-    nxt = sun_times(date(2025, 4, 13), *WENATCHEE)
-    assert st.night_length(nxt.sunrise) == nxt.sunrise - st.sunset
-    assert st.night_length(None) is None
-
-
 def test_frost_night_polar_raises():
     with pytest.raises(ValueError):
         frost_night(date(2025, 6, 21), 78.2, 15.6)

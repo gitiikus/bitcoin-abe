@@ -114,17 +114,6 @@ def test_series_for_groups_by_station(farm_db):
         got = repo.series_for(s, farm_id, ["nw-tower", "hilltop", "ghost"], T0, NOW)
         assert {k: len(v) for k, v in got.items()} == {"nw-tower": 2, "hilltop": 1}
         assert repo.series_for(s, farm_id, [], T0, NOW) == {}
-        assert repo.latest_reading_time(s, a) == T0 + timedelta(minutes=5)
-
-
-def test_report_merge():
-    from budline.ingest import IngestReport
-
-    a = IngestReport("s", received=2, stored=1)
-    b = IngestReport("s", received=3, stored=3, duplicates=1)
-    assert a.merge(b).received == 5
-    assert a.stored == 4
-    assert a.duplicates == 1
 
 
 def test_qc_overrides_from_settings():

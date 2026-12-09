@@ -111,16 +111,12 @@ def test_stations_are_independent():
     assert res.issues == ()
 
 
-def test_run_sorts_input_and_reset():
+def test_run_sorts_input():
     qc = QualityControl()
     batch = [r(10, air_temp_c=1.2), r(0, air_temp_c=1.0), r(5, air_temp_c=1.1)]
     results = list(qc.run(batch, NOW))
     assert [x.reading.observed_at for x in results] == sorted(x.observed_at for x in batch)
     assert all(not x.issues for x in results)
-    qc.reset("nw-tower")
-    res = qc.check(r(0, air_temp_c=1.0), NOW)
-    assert res.issues == ()
-    qc.reset()
 
 
 def test_tune_unknown_field():

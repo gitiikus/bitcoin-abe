@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from budline.db.models import QcIssueRow, ReadingRow, StationRow
@@ -86,6 +86,3 @@ def series_for(
         grouped[by_pk[r.station_id]].append(to_reading(r, by_pk[r.station_id]))
     return {code: Series(rs) for code, rs in grouped.items()}
 
-
-def latest_reading_time(session: Session, station: StationRow) -> datetime | None:
-    return session.scalar(select(func.max(ReadingRow.observed_at)).where(ReadingRow.station_id == station.id))

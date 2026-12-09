@@ -252,7 +252,18 @@ def test_failure_message_keeps_traceback(db, clock):
         assert "KeyError: 'station_id'" in err
 
 
-def test_heartbeat_extends_lease_from_outside_the_job_transaction(db, clock):
+@pytest.fixture
+def file_db(tmp_path):
+    from budline.db import Database
+
+    database = Database(f"sqlite:///{tmp_path / 'jobs.sqlite3'}")
+    database.create_all()
+    yield database
+    database.dispose()
+
+
+def test_heartbeat_extends_lease_from_outside_the_job_transaction(file_db, clock):
+    db = file_db
     reg = Registry()
     seen = {}
 
@@ -271,7 +282,8 @@ def test_heartbeat_extends_lease_from_outside_the_job_transaction(db, clock):
     assert seen["locked_until"] == T0 + timedelta(minutes=3, seconds=30)
 
 
-def test_heartbeat_refuses_after_losing_the_job(db, clock):
+def test_heartbeat_refuses_after_losing_the_job(file_db, clock):
+    db = file_db
     reg = Registry()
     seen = {}
 
@@ -285,3 +297,21 @@ def test_heartbeat_refuses_after_losing_the_job(db, clock):
         enqueue(s, "slow", now=clock())
     Worker(db, reg, name="w1", clock=clock).run_once()
     assert seen["renewed"] is False
+
+
+def test_heartbeat_is_a_noop_on_a_single_connection_db(db, clock):
+    reg = Registry()
+    seen = {}
+
+    @reg.register("x")
+    def x(ctx):
+        ctx.session.add(JobRow(kind="noise", run_at=T0))
+        ctx.session.flush()
+        seen["renewed"] = ctx.heartbeat()
+
+    with db.transaction() as s:
+        enqueue(s, "x", now=clock())
+    Worker(db, reg, clock=clock).run_once()
+    assert seen["renewed"] is True
+    with db.transaction() as s:
+        assert s.scalar(select(JobRow.status).where(JobRow.kind == "x")) == "done"

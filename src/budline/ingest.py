@@ -31,16 +31,6 @@ class IngestReport:
     def issue_counts(self) -> dict[str, int]:
         return dict(Counter(i.code for i in self.issues))
 
-    def merge(self, other: IngestReport) -> IngestReport:
-        self.received += other.received
-        self.stored += other.stored
-        self.duplicates += other.duplicates
-        self.rejected += other.rejected
-        self.partial += other.partial
-        self.wrong_station += other.wrong_station
-        self.issues.extend(other.issues)
-        return self
-
 
 def ingest_readings(
     session: Session,

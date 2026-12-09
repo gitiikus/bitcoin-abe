@@ -148,11 +148,3 @@ APPLE_RED_DELICIOUS_F = [
 
 def fahrenheit_milestones(rows: Sequence[tuple[str, float]]) -> tuple[StageMilestone, ...]:
     return tuple(StageMilestone(stage, round(gdd_f * 5.0 / 9.0, 2)) for stage, gdd_f in rows)
-
-
-def apple_model(season: int) -> PhenologyModel:
-    return PhenologyModel(
-        crop="apple",
-        model=DegreeDayModel(base_c=round((43 - 32) * 5 / 9, 2), biofix=date(season, 1, 1)),
-        milestones=fahrenheit_milestones(APPLE_RED_DELICIOUS_F),
-    )

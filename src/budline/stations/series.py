@@ -102,13 +102,6 @@ class Series(Sequence[Reading]):
         return [(origin + step * i, sum(b) / len(b)) for i, b in sorted(buckets.items())]
 
 
-def by_station(readings: Iterable[Reading]) -> dict[str, Series]:
-    grouped: dict[str, list[Reading]] = {}
-    for r in readings:
-        grouped.setdefault(r.station_id, []).append(r)
-    return {sid: Series(rs) for sid, rs in grouped.items()}
-
-
 def _check_field(field: str) -> None:
     if field not in MEASURED_FIELDS:
         raise ValueError(f"unknown field {field!r}")

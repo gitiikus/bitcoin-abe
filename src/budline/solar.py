@@ -15,11 +15,6 @@ class SunTimes:
     sunset: datetime | None
     polar: str | None = None
 
-    def night_length(self, next_sunrise: datetime | None) -> timedelta | None:
-        if self.sunset is None or next_sunrise is None:
-            return None
-        return next_sunrise - self.sunset
-
 
 def _julian_day(d: date) -> float:
     return datetime(d.year, d.month, d.day, tzinfo=UTC).timestamp() / 86400.0 + 2440587.5

@@ -10,10 +10,12 @@ from budline.jobs.handlers.common import (
     EVALUATE_FARM,
     INGEST_FILE,
     PURGE_JOBS,
+    ROLLUP_DAYS,
     SEND_DELIVERIES,
     STATION_CHECK,
 )
 from budline.jobs.handlers.ingest import run_ingest_file
+from budline.jobs.handlers.rollup import run_rollup_days
 from budline.jobs.queue import purge_finished
 from budline.jobs.worker import JobContext, Registry
 
@@ -26,6 +28,7 @@ def build_registry(transports: dict[str, Transport] | None = None, send_policy: 
     reg.register(ESCALATE)(run_escalations)
     reg.register(SEND_DELIVERIES)(make_sender(transports or {}, send_policy))
     reg.register(PURGE_JOBS)(run_purge_jobs)
+    reg.register(ROLLUP_DAYS)(run_rollup_days)
     return reg
 
 
@@ -39,6 +42,7 @@ __all__ = [
     "EVALUATE_FARM",
     "INGEST_FILE",
     "PURGE_JOBS",
+    "ROLLUP_DAYS",
     "SEND_DELIVERIES",
     "STATION_CHECK",
     "build_registry",
