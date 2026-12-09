@@ -87,7 +87,7 @@ def external_projection(session: Session, farm_id: int, night: Night, now: datet
     )
     if snap is None:
         return None
-    points = [HourlyPoint(**{**p, "at": datetime.fromisoformat(p["at"])}) for p in snap.points]
+    points = [HourlyPoint.from_json(p) for p in snap.points]
     return night_projection(points, night)
 
 
