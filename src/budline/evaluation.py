@@ -108,6 +108,7 @@ class FarmSnapshot:
     block_pks: dict[str, int]
     stations: dict[str, Series]
     heights: dict[str, tuple[float, float]]
+    elevations: dict[str, float]
     night: Night
     station_pks: dict[str, int]
 
@@ -122,19 +123,19 @@ class FarmSnapshot:
                 select(BlockRow.code, BlockRow.id).where(BlockRow.farm_id == farm_id, BlockRow.archived.is_(False))
             ).all()
         )
-        codes = {link.station_id for b in blocks.values() for link in b.stations}
-        station_q = select(StationRow.code, StationRow.id, StationRow.canopy_height_m, StationRow.upper_height_m).where(
-            StationRow.farm_id == farm_id
-        )
+        cols = (StationRow.code, StationRow.id, StationRow.canopy_height_m, StationRow.upper_height_m,
+                StationRow.elevation_m)
+        station_q = select(*cols).where(StationRow.farm_id == farm_id, StationRow.active.is_(True))
         station_rows = session.execute(station_q).all()
         return cls(
             farm=farm,
             blocks=blocks,
             block_pks=pks,
-            stations=repo.series_for(session, farm_id, codes, now - LOOKBACK, now),
-            heights={code: (c, u) for code, _, c, u in station_rows},
+            stations=repo.series_for(session, farm_id, [r[0] for r in station_rows], now - LOOKBACK, now),
+            heights={code: (c, u) for code, _, c, u, _ in station_rows},
+            elevations={code: e for code, _, _, _, e in station_rows},
             night=night_for(now, farm.lat, farm.lon, ZoneInfo(farm.timezone)),
-            station_pks={code: pk for code, pk, _, _ in station_rows},
+            station_pks={code: pk for code, pk, *_ in station_rows},
         )
 
 
@@ -171,7 +172,7 @@ def evaluate_farm(
         stage = current_stage(session, pk, block, registry, now, ZoneInfo(snap.farm.timezone), primary)
         ctx = EvaluationContext.from_settings(
             settings, now, sunrise=sunrise, running=running_equipment(session, pk), registry=registry,
-            sensor_heights=snap.heights,
+            sensor_heights=snap.heights, elevations=snap.elevations,
         )
         projection = _projection(block, snap.stations, snap.night, external) if in_night else None
         a = evaluate_block(block, stage, snap.stations, ctx, projection)

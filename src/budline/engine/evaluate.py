@@ -25,6 +25,7 @@ class EvaluationContext:
     stale_after: timedelta = timedelta(minutes=20)
     damage_lookback: timedelta = timedelta(hours=6)
     sensor_heights: Mapping[str, tuple[float, float]] = field(default_factory=dict)
+    elevations: Mapping[str, float] = field(default_factory=dict)
 
     @classmethod
     def from_settings(cls, settings, now: datetime, **kw) -> EvaluationContext:
@@ -39,6 +40,10 @@ class CanopyEstimate:
     wind_mps: float | None
     stations_used: tuple[str, ...]
     stale: tuple[str, ...]
+
+    @property
+    def virtual(self) -> bool:
+        return any(code.startswith("virtual:") for code in self.stations_used)
 
 
 @dataclass
@@ -106,43 +111,92 @@ def _fresh(series: Series, field: str, cutoff: datetime):
     return r if r is not None and r.observed_at >= cutoff else None
 
 
+NIGHT_GRADIENT_C_PER_100M = 0.6
+DAY_LAPSE_C_PER_100M = -0.65
+
+
+def height_adjusted(temp_c: float, from_m: float, to_m: float, night: bool) -> float:
+    """Move a temperature between elevations.
+
+    By day air cools with height. On a calm frost night the slope is the
+    other way round inside the inversion: cold air drains and pools low, so
+    a block below its donor station runs colder, not warmer.
+    """
+    rate = NIGHT_GRADIENT_C_PER_100M if night else DAY_LAPSE_C_PER_100M
+    return temp_c + (to_m - from_m) / 100.0 * rate
+
+
+def _from_link(series: Series, cutoff: datetime, heights: tuple[float, float]):
+    latest = _fresh(series, "air_temp_c", cutoff)
+    if latest is None:
+        return None
+    humid = _fresh(series, "dew_point_c", cutoff) or _fresh(series, "rh_pct", cutoff)
+    upper = _fresh(series, "upper_temp_c", cutoff)
+    prof = profile_from_reading(upper, *heights) if upper else None
+    wind = _fresh(series, "wind_speed_mps", cutoff)
+    return (
+        latest.air_temp_c,
+        humid.resolved_dew_point() if humid else None,
+        prof.strength() if prof is not None else None,
+        wind.wind_speed_mps if wind is not None else None,
+    )
+
+
 def estimate_canopy(
     block: Block,
     stations: Mapping[str, Series],
     now: datetime,
     stale_after: timedelta = timedelta(minutes=20),
     sensor_heights: Mapping[str, tuple[float, float]] | None = None,
+    elevations: Mapping[str, float] | None = None,
+    night: bool = True,
 ) -> CanopyEstimate:
     """Blend linked stations into one canopy picture.
 
     Each field takes its own freshest value inside the staleness window, so a
     logger that dropped humidity on its last scan still lends its dew point
-    from the scan before.
+    from the scan before. When every linked station is silent and the farm's
+    elevations are known, the other fresh stations stand in, moved to the
+    block's height; the estimate is then marked virtual.
     """
     cutoff = now - stale_after
+    heights = sensor_heights or {}
     temp, dew = _Weighted(), _Weighted()
     inversions: list[float] = []
     winds: list[float] = []
     used: list[str] = []
     stale: list[str] = []
     for link in block.stations:
-        series = stations.get(link.station_id) or Series()
-        latest = _fresh(series, "air_temp_c", cutoff)
-        if latest is None:
+        got = _from_link(stations.get(link.station_id) or Series(), cutoff, heights.get(link.station_id, (1.5, 10.0)))
+        if got is None:
             stale.append(link.station_id)
             continue
         used.append(link.station_id)
-        temp.add(latest.air_temp_c + link.offset_c, link.weight)
-        humid = _fresh(series, "dew_point_c", cutoff) or _fresh(series, "rh_pct", cutoff)
-        dew.add(humid.resolved_dew_point() if humid else None, link.weight)
-        upper = _fresh(series, "upper_temp_c", cutoff)
-        heights = (sensor_heights or {}).get(link.station_id, (1.5, 10.0))
-        prof = profile_from_reading(upper, *heights) if upper else None
-        if prof is not None:
-            inversions.append(prof.strength())
-        wind = _fresh(series, "wind_speed_mps", cutoff)
+        t, td, inv, wind = got
+        temp.add(t + link.offset_c, link.weight)
+        dew.add(td, link.weight)
+        if inv is not None:
+            inversions.append(inv)
         if wind is not None:
-            winds.append(wind.wind_speed_mps)
+            winds.append(wind)
+
+    linked = {link.station_id for link in block.stations}
+    if temp.mean() is None and elevations:
+        for code, series in stations.items():
+            if code in linked or code not in elevations:
+                continue
+            got = _from_link(series, cutoff, heights.get(code, (1.5, 10.0)))
+            if got is None:
+                continue
+            t, td, inv, wind = got
+            gap = abs(block.elevation_m - elevations[code])
+            temp.add(height_adjusted(t, elevations[code], block.elevation_m, night), 1.0 / (1.0 + gap / 50.0))
+            dew.add(td, 1.0)
+            used.append(f"virtual:{code}")
+            if inv is not None:
+                inversions.append(inv)
+            if wind is not None:
+                winds.append(wind)
 
     mean_temp = temp.mean()
     return CanopyEstimate(
@@ -184,10 +238,13 @@ def evaluate_block(
     projection: Projection | None = None,
 ) -> Assessment:
     threshold = block.threshold(ctx.registry, stage)
-    canopy = estimate_canopy(block, stations, ctx.now, ctx.stale_after, ctx.sensor_heights)
+    night = ctx.sunrise is None or ctx.now < ctx.sunrise
+    canopy = estimate_canopy(block, stations, ctx.now, ctx.stale_after, ctx.sensor_heights, ctx.elevations, night)
     notes: list[str] = []
     if canopy.stale:
         notes.append(f"stale or missing stations: {', '.join(canopy.stale)}")
+    if canopy.virtual:
+        notes.append("no linked station is reporting; canopy borrowed from other stations, adjusted for height")
 
     below = _longest_cold_run(block, stations, canopy, threshold.t10_c, ctx)
     projected = projection.pessimistic_c + block.cold_offset_c if projection else None

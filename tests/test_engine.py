@@ -220,3 +220,45 @@ def test_payload_is_json_ready():
     assert payload["stage_source"] == "scout"
     assert payload["decisions"]["wm1"]["verdict"] == "start"
     assert "stage" not in a.to_payload()
+
+
+@pytest.mark.parametrize(("night", "expected"), [(True, 1.0 - 0.6), (False, 1.0 + 0.65)])
+def test_height_adjusted(night, expected):
+    from budline.engine.evaluate import height_adjusted
+
+    assert height_adjusted(1.0, 300.0, 200.0, night) == pytest.approx(expected)
+
+
+def test_virtual_canopy_when_linked_stations_are_silent():
+    b = make_block(elevation_m=220.0, cold_offset_c=-0.3)
+    stations = {
+        "st-a": Series([Reading("st-a", NOW - timedelta(hours=2), air_temp_c=5.0)]),
+        "ridge": trailing_series("ridge", [2.0, 1.0], wind=0.4),
+        "valley": trailing_series("valley", [0.0, -0.5]),
+        "nowhere": trailing_series("nowhere", [9.0]),
+    }
+    elevations = {"ridge": 320.0, "valley": 200.0}
+    est = estimate_canopy(b, stations, NOW, elevations=elevations, night=True)
+    assert est.virtual
+    assert set(est.stations_used) == {"virtual:ridge", "virtual:valley"}
+    ridge = 1.0 - 0.6
+    valley = -0.5 + 0.12
+    w_ridge, w_valley = 1 / (1 + 100 / 50), 1 / (1 + 20 / 50)
+    assert est.temp_c == pytest.approx((ridge * w_ridge + valley * w_valley) / (w_ridge + w_valley) - 0.3)
+    assert est.wind_mps == 0.4
+
+
+def test_no_virtual_without_elevations():
+    b = make_block()
+    est = estimate_canopy(b, {"ridge": trailing_series("ridge", [1.0])}, NOW)
+    assert est.temp_c is None
+    assert not est.virtual
+
+
+def test_virtual_note_in_assessment():
+    b = make_block(elevation_m=200.0)
+    stations = {"ridge": trailing_series("ridge", [0.5])}
+    ctx = EvaluationContext(NOW, elevations={"ridge": 250.0})
+    a = evaluate_block(b, StageState("full_bloom"), stations, ctx)
+    assert a.canopy.virtual
+    assert any("borrowed from other stations" in n for n in a.notes)
