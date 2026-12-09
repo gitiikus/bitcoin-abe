@@ -41,6 +41,7 @@ def get_principal(request: Request, session: SessionDep, now: NowDep) -> Princip
     if principal is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "token not accepted", {"WWW-Authenticate": "Bearer"})
     request.state.principal = principal
+    request.state.token_id = row.id
     return principal
 
 

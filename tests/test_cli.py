@@ -132,3 +132,24 @@ def test_calibrate_command(cli):
     assert "offset -0.3 from now on" in out
     assert cli("calibrate", "1", "nw-tower", "battery_v", "0.1", ok=False).exit_code != 0
     assert cli("calibrate", "1", "ghost", "air_temp_c", "0.1", ok=False).exit_code != 0
+
+
+def test_token_list_revoke_and_controller(cli):
+    cli("user", "add", "ana@example.org", "--name", "Ana")
+    cli("token", "issue", "laptop", "--user", "ana@example.org", "--days", "30")
+    assert cli("token", "issue", "plc", "--farm", "1", "--controller", "FT-2231").output.startswith("bdl_")
+    listing = cli("token", "list").output
+    assert "laptop" in listing and "controller" in listing
+    assert "laptop" in cli("token", "list", "--user", "ana@example.org").output
+    first = int(listing.split()[0])
+    assert "revoked" in cli("token", "revoke", str(first)).output
+    assert cli("token", "revoke", str(first), ok=False).exit_code != 0
+    assert cli("token", "issue", "x", "--farm", "1", "--station", "nw-tower", "--controller", "FT-2231",
+               ok=False).exit_code != 0
+
+
+def test_user_passwd(cli):
+    cli("user", "add", "ana@example.org", "--name", "Ana")
+    assert "password set" in cli("user", "passwd", "ana@example.org", "--password", "a-long-password").output
+    assert cli("user", "passwd", "ana@example.org", "--password", "short", ok=False).exit_code != 0
+    assert cli("user", "passwd", "ghost@example.org", "--password", "a-long-password", ok=False).exit_code != 0

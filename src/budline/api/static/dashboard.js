@@ -10,12 +10,14 @@ function token() {
 }
 
 async function call(path, options = {}) {
+  const auth = token() ? { Authorization: `Bearer ${token()}` } : {};
   const res = await fetch(path, {
     ...options,
-    headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json", ...(options.headers || {}) },
+    headers: { ...auth, "Content-Type": "application/json", ...(options.headers || {}) },
   });
   if (res.status === 401) {
-    say("That token was not accepted.");
+    if (token()) forget();
+    say("Please sign in again.");
     throw new Error("unauthorised");
   }
   if (!res.ok) {
@@ -150,29 +152,54 @@ function renderSupplies(supplies) {
   }
 }
 
-function signedIn(yes) {
-  document.getElementById("logout").hidden = !yes;
-  document.getElementById("token").hidden = yes;
-  document.querySelector("#login button[type=submit]").hidden = yes;
+function signedIn(name) {
+  document.getElementById("login").hidden = Boolean(name);
+  document.getElementById("who").hidden = !name;
+  document.getElementById("who-name").textContent = name || "";
 }
 
-document.getElementById("login").addEventListener("submit", (event) => {
-  event.preventDefault();
-  window.localStorage.setItem(KEY, document.getElementById("token").value.trim());
-  signedIn(true);
-  loadFarms().catch((err) => say(err.message));
-});
-
-document.getElementById("logout").addEventListener("click", () => {
+function forget() {
   window.localStorage.removeItem(KEY);
   if (timer) clearInterval(timer);
   current = null;
   document.getElementById("farm").hidden = true;
   document.getElementById("farms").replaceChildren();
-  signedIn(false);
+  signedIn(null);
+}
+
+async function start() {
+  const me = await call("/session/me");
+  signedIn(me.label);
+  await loadFarms();
+}
+
+document.getElementById("login").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const email = document.getElementById("email").value.trim();
+  const secret = document.getElementById("password").value;
+  document.getElementById("password").value = "";
+  try {
+    if (email) {
+      const res = await call("/session", { method: "POST", body: JSON.stringify({ email, password: secret }) });
+      window.localStorage.setItem(KEY, res.token);
+    } else {
+      window.localStorage.setItem(KEY, secret.trim());
+    }
+    await start();
+  } catch (err) {
+    say(err.message);
+  }
+});
+
+document.getElementById("logout").addEventListener("click", async () => {
+  try {
+    await call("/session", { method: "DELETE" });
+  } catch (err) {
+    // the token may already be gone; signing out locally is what matters
+  }
+  forget();
 });
 
 if (token()) {
-  signedIn(true);
-  loadFarms().catch((err) => say(err.message));
+  start().catch((err) => say(err.message));
 }

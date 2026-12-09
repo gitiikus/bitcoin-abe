@@ -36,9 +36,16 @@ def test_every_path_the_dashboard_calls_exists(env):
 
 def test_dashboard_never_logs_or_sends_token_elsewhere():
     assert "console.log" not in JS
-    assert JS.count("localStorage.setItem") == 1
+    assert JS.count("localStorage.setItem") == 2
+    assert 'value = ""' in JS
     assert not re.search(r"https?://", JS)
 
 
 def test_static_dir_is_packaged():
     assert {p.name for p in Path(STATIC).iterdir()} >= {"index.html", "dashboard.js", "dashboard.css"}
+
+
+def test_dashboard_signs_in_with_email_or_token():
+    html = (STATIC / "index.html").read_text()
+    assert 'id="email"' in html and 'autocomplete="current-password"' in html
+    assert '"/session"' in JS and '"/session/me"' in JS

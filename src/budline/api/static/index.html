@@ -10,10 +10,14 @@
   <header>
     <h1>budline</h1>
     <form id="login">
-      <input id="token" type="password" placeholder="API token" autocomplete="off" required>
-      <button type="submit">Use token</button>
-      <button type="button" id="logout" hidden>Forget token</button>
+      <input id="email" type="email" placeholder="email" autocomplete="username">
+      <input id="password" type="password" placeholder="password or API token" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
     </form>
+    <div id="who" hidden>
+      <span id="who-name"></span>
+      <button type="button" id="logout">Sign out</button>
+    </div>
   </header>
   <main>
     <section id="status" role="status"></section>

@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 
 from budline.auth import (
     Action,
@@ -16,7 +17,7 @@ from budline.auth import (
     tokens,
     verify_password,
 )
-from budline.db.models import FarmRow, MembershipRow, StationRow, UserRow
+from budline.db.models import MembershipRow, StationRow, UserRow
 
 NOW = datetime(2025, 4, 13, 9, 0, tzinfo=UTC)
 PEPPER = "test-pepper"
@@ -130,86 +131,92 @@ def test_require_raises():
 
 
 @pytest.fixture
-def seeded(db):
+def ids(farm_db):
+    """(farm_id, nw-tower station id, operator user id) on the fixture farm."""
+    db, farm_id = farm_db
     with db.transaction() as s:
-        farm = FarmRow(name="F", lat=47, lon=-120)
-        s.add(farm)
-        s.flush()
-        st = StationRow(farm_id=farm.id, code="nw")
         user = UserRow(email="ana@example.org", name="Ana")
-        s.add_all([st, user])
+        s.add(user)
         s.flush()
-        s.add(MembershipRow(user_id=user.id, farm_id=farm.id, role="operator", blocks=["b7"]))
-        return farm.id, st.id, user.id
+        s.add(MembershipRow(user_id=user.id, farm_id=farm_id, role="operator", blocks=["b7"]))
+        station = s.scalar(select(StationRow.id).where(StationRow.code == "nw-tower"))
+        return farm_id, station, user.id
 
 
-def test_issue_and_resolve_user_token(db, seeded):
-    farm_id, _, user_id = seeded
+def resolved(s, plain, at=NOW):
+    row = tokens.resolve(s, PEPPER, plain, at)
+    return principal_for_token(s, row) if row is not None else None
+
+
+def test_user_token_carries_scopes(db, ids):
+    farm_id, _, user_id = ids
     with db.transaction() as s:
-        issued = tokens.issue(s, PEPPER, "laptop", ["view", "ack_alert"], user_id=user_id)
-        plain = issued.plaintext
+        plain = tokens.issue(s, PEPPER, "laptop", ["view", "ack_alert"], user_id=user_id).plaintext
         assert plain.startswith("bdl_")
     with db.transaction() as s:
-        row = tokens.resolve(s, PEPPER, plain, NOW)
-        assert row.last_used_at == NOW
-        p = principal_for_token(s, row)
+        p = resolved(s, plain)
+        assert tokens.resolve(s, PEPPER, plain, NOW).last_used_at == NOW
         assert p.can(Action.ACK_ALERT, farm_id, "b7")
         assert not p.can(Action.RECORD_STAGE, farm_id, "b7")
         assert not p.can(Action.VIEW, farm_id, "c2")
 
 
-def test_resolve_rejects_bad_tokens(db, seeded):
-    _, _, user_id = seeded
+@pytest.mark.parametrize(
+    "mangle",
+    [lambda t: (t, "other-pepper"), lambda t: (t[:-2] + "zz", PEPPER), lambda t: ("nonsense", PEPPER)],
+)
+def test_resolve_rejects_bad_tokens(db, ids, mangle):
     with db.transaction() as s:
-        plain = tokens.issue(s, PEPPER, "x", ["view"], user_id=user_id).plaintext
-        assert tokens.resolve(s, "other-pepper", plain, NOW) is None
-        assert tokens.resolve(s, PEPPER, plain[:-2] + "zz", NOW) is None
-        assert tokens.resolve(s, PEPPER, "nonsense", NOW) is None
-        assert tokens.parse("bdl_short_x") is None
+        plain, pepper = mangle(tokens.issue(s, PEPPER, "x", ["view"], user_id=ids[2]).plaintext)
+        assert tokens.resolve(s, pepper, plain, NOW) is None
+    assert tokens.parse("bdl_short_x") is None
 
 
-def test_expired_and_revoked(db, seeded):
-    _, _, user_id = seeded
+def test_expired_and_revoked(db, ids):
     with db.transaction() as s:
-        exp = tokens.issue(s, PEPPER, "x", ["view"], user_id=user_id, expires_at=NOW)
-        assert tokens.resolve(s, PEPPER, exp.plaintext, NOW) is None
-        live = tokens.issue(s, PEPPER, "y", ["view"], user_id=user_id)
+        exp = tokens.issue(s, PEPPER, "x", ["view"], user_id=ids[2], expires_at=NOW)
+        assert resolved(s, exp.plaintext) is None
+        live = tokens.issue(s, PEPPER, "y", ["view"], user_id=ids[2])
         assert tokens.revoke(s, live.row.id, NOW)
         assert not tokens.revoke(s, live.row.id, NOW)
         assert not tokens.revoke(s, 999, NOW)
-        assert tokens.resolve(s, PEPPER, live.plaintext, NOW + timedelta(seconds=1)) is None
+        assert resolved(s, live.plaintext, NOW + timedelta(seconds=1)) is None
 
 
-def test_station_token(db, seeded):
-    farm_id, station_id, _ = seeded
+def test_device_tokens(db, ids):
+    farm_id, station_id, _ = ids
     with db.transaction() as s:
-        plain = tokens.issue(s, PEPPER, "logger", [], station_id=station_id).plaintext
-        p = principal_for_token(s, tokens.resolve(s, PEPPER, plain, NOW))
-        assert p.can(Action.PUSH_READINGS, farm_id, station="nw")
+        station = tokens.issue_device_token(s, PEPPER, farm_id, "station", "nw-tower")
+        controller = tokens.issue_device_token(s, PEPPER, farm_id, "controller", "FT-2231")
+        assert resolved(s, station.plaintext).can(Action.PUSH_READINGS, farm_id, station="nw-tower")
+        assert resolved(s, controller.plaintext).can(Action.PUSH_TELEMETRY, farm_id, station="FT-2231")
+        assert tokens.token_farms(s, station.row) == {farm_id}
+        assert tokens.token_farms(s, controller.row) == {farm_id}
+        with pytest.raises(LookupError):
+            tokens.issue_device_token(s, PEPPER, farm_id, "station", "ghost")
+        with pytest.raises(LookupError):
+            tokens.issue_device_token(s, PEPPER, farm_id + 1, "controller", "FT-2231")
         s.get(StationRow, station_id).active = False
-        assert principal_for_token(s, tokens.resolve(s, PEPPER, plain, NOW)) is None
+        assert resolved(s, station.plaintext) is None
 
 
-def test_token_owner_validation(db, seeded):
+def test_token_owner_validation(db, ids):
     with db.transaction() as s:
-        with pytest.raises(ValueError):
-            tokens.issue(s, PEPPER, "x", [], user_id=1, station_id=1)
-        with pytest.raises(ValueError):
-            tokens.issue(s, PEPPER, "x", [], station_id=1, equipment_id=1)
-        with pytest.raises(ValueError):
-            tokens.issue(s, PEPPER, "x", [])
+        for kw in ({"user_id": 1, "station_id": 1}, {"station_id": 1, "equipment_id": 1}, {}):
+            with pytest.raises(ValueError):
+                tokens.issue(s, PEPPER, "x", [], **kw)
 
 
-def test_inactive_user_token(db, seeded):
-    _, _, user_id = seeded
+def test_inactive_user_token(db, ids):
     with db.transaction() as s:
-        plain = tokens.issue(s, PEPPER, "x", ["view"], user_id=user_id).plaintext
-        s.get(UserRow, user_id).active = False
-        assert principal_for_token(s, tokens.resolve(s, PEPPER, plain, NOW)) is None
+        plain = tokens.issue(s, PEPPER, "x", ["view"], user_id=ids[2]).plaintext
+        assert tokens.token_farms(s, tokens.resolve(s, PEPPER, plain, NOW)) == {ids[0]}
+        s.get(UserRow, ids[2]).active = False
+        assert resolved(s, plain) is None
 
 
-def test_principal_for_user_without_scopes(db, seeded):
-    farm_id, _, user_id = seeded
+def test_principal_for_user_without_scopes(db, ids):
+    farm_id, _, user_id = ids
     with db.transaction() as s:
         p = principal_for_user(s.get(UserRow, user_id))
         assert p.scopes is None

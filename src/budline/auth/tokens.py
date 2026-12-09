@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from budline.db.models import ApiTokenRow, BlockRow, EquipmentRow, MembershipRow, StationRow
 
 PREFIX_LEN = 8
+USE_STAMP_EVERY = timedelta(minutes=1)
 TOKEN_TAG = "bdl"
 
 
@@ -68,15 +69,20 @@ def resolve(session: Session, pepper: str, plaintext: str, now: datetime) -> Api
         return None
     prefix, secret = parsed
     want = _digest(secret, pepper)
-    for row in session.scalars(select(ApiTokenRow).where(ApiTokenRow.prefix == prefix)):
-        if not hmac.compare_digest(row.secret_hash, want):
-            continue
-        if row.revoked_at is not None or (row.expires_at is not None and row.expires_at <= now):
-            return None
-        if row.last_used_at is None or (now - row.last_used_at).total_seconds() > 60:
-            row.last_used_at = now
-        return row
-    return None
+    row = next(
+        (r for r in session.scalars(select(ApiTokenRow).where(ApiTokenRow.prefix == prefix))
+         if hmac.compare_digest(r.secret_hash, want)),
+        None,
+    )
+    if row is None or not live(row, now):
+        return None
+    if row.last_used_at is None or now - row.last_used_at > USE_STAMP_EVERY:
+        row.last_used_at = now
+    return row
+
+
+def live(row: ApiTokenRow, now: datetime) -> bool:
+    return row.revoked_at is None and (row.expires_at is None or row.expires_at > now)
 
 
 def revoke(session: Session, token_id: int, now: datetime) -> bool:

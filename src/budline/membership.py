@@ -40,7 +40,7 @@ def _membership(session: Session, user_id: int, farm_id: int) -> MembershipRow |
 
 
 def user_by_email(session: Session, email: str) -> UserRow:
-    user = session.scalar(select(UserRow).where(UserRow.email == email))
+    user = session.scalar(select(UserRow).where(UserRow.email == email.strip().lower()))
     if user is None:
         raise LookupError(f"no user {email}")
     return user
