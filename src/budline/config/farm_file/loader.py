@@ -16,6 +16,7 @@ from budline.config.farm_file.schema import (
 )
 from budline.engine.model import Block, StationLink
 from budline.equipment import WaterSource, codec
+from budline.equipment import rules as rules_mod
 from budline.phenology import DEFAULT_TABLES, TableRegistry
 
 
@@ -80,7 +81,10 @@ def parse_farm(data: dict, registry: TableRegistry = DEFAULT_TABLES) -> Farm:
         stored = w.stored_m3 if w.stored_m3 is not None else float("inf")
         farm.water[w.id] = WaterSource(w.id, w.pump_m3_h, stored, w.recharge_m3_h)
     for b in model.blocks:
-        farm.blocks[b.id] = _block(b, model.farm)
+        try:
+            farm.blocks[b.id] = _block(b, model.farm)
+        except codec.SpecError as exc:
+            raise FarmFileError([f"blocks.{b.id}: {exc}"]) from None
         for z in b.sprinkler_zones:
             if z.source:
                 farm.supply_of[z.id] = z.source
@@ -93,11 +97,28 @@ def parse_farm(data: dict, registry: TableRegistry = DEFAULT_TABLES) -> Farm:
     return farm
 
 
+SPEC_SKIP = {"id", "source", "controller_id", "fuel_supply", "rules"}
+
+
+def _entry_spec(kind: str, entry, farm: FarmSection) -> dict:
+    spec = entry.model_dump(exclude=SPEC_SKIP)
+    default = getattr(farm.rules, kind)
+    tuned = rules_mod.layered(
+        default.model_dump(exclude_none=True) if default else None,
+        entry.rules.model_dump(exclude_none=True) if entry.rules else None,
+    )
+    if tuned:
+        spec["rules"] = tuned
+    return spec
+
+
 def _block(b: BlockEntry, farm: FarmSection) -> Block:
-    skip = {"id", "source", "controller_id", "fuel_supply"}
-    wind = [codec.from_spec(codec.WIND, m.id, m.model_dump(exclude=skip)) for m in b.wind_machines]
-    zones = [codec.from_spec(codec.SPRINKLER, z.id, z.model_dump(exclude=skip)) for z in b.sprinkler_zones]
-    heaters = [codec.from_spec(codec.HEATER, h.id, h.model_dump(exclude=skip)) for h in b.heaters]
+    def build(kind: str, entries) -> list:
+        return [codec.from_spec(kind, e.id, _entry_spec(kind, e, farm)) for e in entries]
+
+    wind = build(codec.WIND, b.wind_machines)
+    zones = build(codec.SPRINKLER, b.sprinkler_zones)
+    heaters = build(codec.HEATER, b.heaters)
     return Block(
         block_id=b.id,
         name=b.name,

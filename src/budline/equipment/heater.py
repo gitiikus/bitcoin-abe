@@ -29,6 +29,7 @@ class HeaterSet:
     kw_each: float | None = None
     fuel_per_h_each: float | None = None
     burn_limit: timedelta | None = None
+    rules: HeaterRules | None = None
 
     def __post_init__(self) -> None:
         if self.count <= 0 or self.area_ha <= 0:
@@ -76,7 +77,7 @@ class HeaterRules:
 
 
 def decide(heaters: HeaterSet, cond: Conditions, lit_since: datetime | None, rules: HeaterRules | None = None):
-    rules = rules or HeaterRules()
+    rules = rules or heaters.rules or HeaterRules()
     rise = heaters.expected_rise_c(cond.inversion_c)
     warnings: list[str] = []
     if heaters.density_per_ha < rules.min_density_per_ha:

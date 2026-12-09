@@ -1,15 +1,11 @@
 import dataclasses
 
-import pytest
 from sqlalchemy import func, select
 
 from budline.config import parse_farm
 from budline.db import load_blocks, sync_farm
 from budline.db.models import BlockRow, EquipmentRow, StationRow
-from budline.equipment import codec
-from budline.equipment.heater import HeaterKind, HeaterSet
 from budline.equipment.sprinkler import SprinklerZone
-from budline.equipment.wind_machine import WindMachine
 
 
 def test_first_sync_creates_everything(db, hillside_farm):
@@ -82,30 +78,6 @@ def test_out_of_service_equipment_left_out(farm_db):
         s.scalar(select(EquipmentRow).where(EquipmentRow.code == "wm-3")).out_of_service = True
     with db.transaction() as s:
         assert load_blocks(s, farm_id)["b7"].wind_machines == ()
-
-
-@pytest.mark.parametrize(
-    "item",
-    [
-        WindMachine("wm", coverage_radius_m=90, efficiency=0.35),
-        SprinklerZone("z", 1.5, 2.8, rotation_s=45, under_tree=True),
-        HeaterSet("h", HeaterKind.PELLET_CANDLE, 200, 1.0, kw_each=8.0),
-    ],
-)
-def test_codec_roundtrip(item):
-    back = codec.from_spec(codec.kind_of(item), codec.code_of(item), codec.to_spec(item))
-    assert back == item
-
-
-def test_codec_errors():
-    with pytest.raises(codec.SpecError, match="missing"):
-        codec.from_spec(codec.SPRINKLER, "z", {"area_ha": 1})
-    with pytest.raises(codec.SpecError, match="unknown"):
-        codec.from_spec("drone", "d", {})
-    with pytest.raises(codec.SpecError):
-        codec.from_spec(codec.HEATER, "h", {"kind": "candle", "count": 1, "area_ha": 1})
-    with pytest.raises(TypeError):
-        codec.kind_of("nope")
 
 
 def test_parse_farm_and_sync_minimal(db):

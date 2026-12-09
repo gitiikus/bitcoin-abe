@@ -147,6 +147,41 @@ def stations_far_from_blocks(farm: Farm) -> list[Finding]:
     return out
 
 
+@check
+def risky_rules(farm: Farm) -> list[Finding]:
+    """Tuned rules that would stop protection too early or start it too late to matter."""
+    out = []
+    for code, b in farm.blocks.items():
+        for m in b.wind_machines:
+            r = m.rules
+            if r is None:
+                continue
+            where = f"blocks.{code}.{m.machine_id}.rules"
+            if r.start_margin_c > 3.0:
+                note = f"start margin {r.start_margin_c:g}C burns fuel on safe nights"
+                out.append(Finding(Severity.WARN, where, note))
+            if r.stop_margin_c < r.start_margin_c:
+                out.append(Finding(Severity.WARN, where, "stops below its own start margin, it will cycle on and off"))
+            if r.lockout_wind_mps <= r.max_wind_mps:
+                out.append(Finding(Severity.WARN, where, "blade lockout at or under the mixing wind limit"))
+        for z in b.sprinkler_zones:
+            r = z.rules
+            if r is None:
+                continue
+            where = f"blocks.{code}.{z.zone_id}.rules"
+            if r.stop_wet_bulb_margin_c < 0:
+                out.append(Finding(Severity.WARN, where, "stops with the wet bulb still under critical; ice will "
+                                                         "pull heat out of the buds as it melts"))
+            if r.min_after_sunrise.total_seconds() < 15 * 60:
+                out.append(Finding(Severity.WARN, where, "may stop within 15 minutes of sunrise"))
+        for h in b.heaters:
+            r = h.rules
+            if r is not None and r.out_margin_c < r.light_margin_c:
+                out.append(Finding(Severity.WARN, f"blocks.{code}.{h.set_id}.rules",
+                                   "put out below the lighting margin, heaters will flicker on and off"))
+    return out
+
+
 def review(farm: Farm) -> list[Finding]:
     found = [f for c in CHECKS for f in c(farm)]
     return sorted(found, key=lambda f: (f.severity != Severity.WARN, f.where))

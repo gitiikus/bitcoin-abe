@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from budline.engine.canopy import CanopyEstimate, estimate_canopy
 from budline.engine.model import Block, StageState
 from budline.engine.risk import RiskBands, RiskCall, RiskLevel, classify_risk, minutes_below
-from budline.equipment import heater, sprinkler, wind_machine
+from budline.equipment import codec, heater, sprinkler, wind_machine
+from budline.equipment import rules as rules_mod
 from budline.equipment.base import Conditions, Decision, Verdict
 from budline.equipment.heater import HeaterRules
 from budline.equipment.sprinkler import SprinklerRules
@@ -75,7 +76,12 @@ class Assessment:
             "wind_mps": self.canopy.wind_mps,
             "dew_point_c": self.canopy.dew_point_c,
             "decisions": {
-                k: {"verdict": d.verdict.value, "reasons": list(d.reasons), "warnings": list(d.warnings)}
+                k: {
+                    "verdict": d.verdict.value,
+                    "reasons": list(d.reasons),
+                    "warnings": list(d.warnings),
+                    "rules": dict(d.rules),
+                }
                 for k, d in self.decisions.items()
             },
             "notes": list(self.notes),
@@ -101,16 +107,28 @@ def _longest_cold_run(block: Block, stations: Mapping[str, Series], canopy: Cano
     return max(runs, default=0)
 
 
+DECIDERS = {
+    codec.WIND: wind_machine.decide,
+    codec.SPRINKLER: sprinkler.decide,
+    codec.HEATER: heater.decide,
+}
+
+
 def _equipment_decisions(
-    block: Block, cond: Conditions, running: Mapping[str, datetime], rules: EquipmentRules
+    block: Block, cond: Conditions, running: Mapping[str, datetime], what_if: EquipmentRules
 ) -> dict[str, Decision]:
+    """Each machine decides under its own tuned rules, or the defaults; the payload records which.
+
+    A what-if override on the context (replays) beats both, so a replay can
+    ask how a whole kind of machine would have behaved under other rules.
+    """
+    overrides = {codec.WIND: what_if.wind, codec.SPRINKLER: what_if.sprinkler, codec.HEATER: what_if.heater}
     out: dict[str, Decision] = {}
-    for m in block.wind_machines:
-        out[m.machine_id] = wind_machine.decide(m, cond, running.get(m.machine_id), rules.wind)
-    for z in block.sprinkler_zones:
-        out[z.zone_id] = sprinkler.decide(z, cond, running.get(z.zone_id), rules.sprinkler)
-    for h in block.heaters:
-        out[h.set_id] = heater.decide(h, cond, running.get(h.set_id), rules.heater)
+    for item in (*block.wind_machines, *block.sprinkler_zones, *block.heaters):
+        kind, code = codec.kind_of(item), codec.code_of(item)
+        effective = overrides[kind] or item.rules or rules_mod.BY_KIND[kind]()
+        decision = DECIDERS[kind](item, cond, running.get(code), effective)
+        out[code] = replace(decision, rules=rules_mod.to_dict(effective))
     return out
 
 

@@ -46,6 +46,7 @@ class Decision:
     reasons: tuple[str, ...] = field(default_factory=tuple)
     expected_gain_c: float = 0.0
     warnings: tuple[str, ...] = field(default_factory=tuple)
+    rules: dict[str, float] = field(default_factory=dict, compare=False)
 
     @property
     def running(self) -> bool:

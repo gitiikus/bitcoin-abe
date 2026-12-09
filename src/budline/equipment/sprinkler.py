@@ -19,6 +19,7 @@ class SprinklerZone:
     rate_mm_h: float
     rotation_s: float = 60.0
     under_tree: bool = False
+    rules: SprinklerRules | None = None
 
     def __post_init__(self) -> None:
         if self.area_ha <= 0 or self.rate_mm_h <= 0:
@@ -148,7 +149,7 @@ def decide(
     running_since: datetime | None,
     rules: SprinklerRules | None = None,
 ) -> Decision:
-    rules = rules or SprinklerRules()
+    rules = rules or zone.rules or SprinklerRules()
     warnings: list[str] = []
     if zone.rotation_s > rules.max_rotation_s:
         warnings.append(f"rotation {zone.rotation_s:.0f}s too slow; tissue drops between passes")

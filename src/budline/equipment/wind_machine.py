@@ -18,6 +18,7 @@ class WindMachine:
     electric_kw: float = 0.0
     efficiency: float = 0.4
     min_runtime: timedelta = timedelta(minutes=30)
+    rules: WindRules | None = None
 
     def __post_init__(self) -> None:
         if not 0 < self.efficiency <= 1:
@@ -99,7 +100,7 @@ def decide(
     running_since: datetime | None,
     rules: WindRules | None = None,
 ) -> Decision:
-    rules = rules or WindRules()
+    rules = rules or machine.rules or WindRules()
     if cond.wind_mps is not None and cond.wind_mps >= rules.lockout_wind_mps:
         verdict = Verdict.STOP if running_since is not None else Verdict.STAY_OFF
         return Decision(verdict, (f"wind {cond.wind_mps:.1f} m/s over the blade lockout",))

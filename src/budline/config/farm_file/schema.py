@@ -13,6 +13,37 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class WindRulesEntry(_Strict):
+    start_margin_c: float | None = Field(None, ge=-1, le=6)
+    stop_margin_c: float | None = Field(None, ge=0, le=8)
+    min_inversion_c: float | None = Field(None, ge=0, le=6)
+    max_wind_mps: float | None = Field(None, gt=0, le=15)
+    lockout_wind_mps: float | None = Field(None, gt=0, le=30)
+    hold_after_sunrise_min: float | None = Field(None, ge=0, le=240)
+
+
+class SprinklerRulesEntry(_Strict):
+    start_margin_c: float | None = Field(None, ge=-1, le=6)
+    min_after_sunrise_min: float | None = Field(None, ge=0, le=360)
+    stop_wet_bulb_margin_c: float | None = Field(None, ge=-2, le=5)
+    max_rotation_s: float | None = Field(None, gt=0, le=300)
+    ice_load_warn_mm: float | None = Field(None, gt=0, le=200)
+
+
+class HeaterRulesEntry(_Strict):
+    light_margin_c: float | None = Field(None, ge=-1, le=6)
+    out_margin_c: float | None = Field(None, ge=0, le=8)
+    min_density_per_ha: float | None = Field(None, gt=0, le=500)
+
+
+class FarmRules(_Strict):
+    """Farm-wide defaults for each kind of equipment; a machine's own [rules] table wins key by key."""
+
+    wind_machine: WindRulesEntry | None = None
+    sprinkler_zone: SprinklerRulesEntry | None = None
+    heater: HeaterRulesEntry | None = None
+
+
 class FarmSection(_Strict):
     name: str
     timezone: str = "UTC"
@@ -20,6 +51,7 @@ class FarmSection(_Strict):
     lon: float = Field(ge=-180, le=180)
     forecast_url: str | None = Field(None, pattern=r"^(https?|file)://\S+$")
     auto_control: bool = False
+    rules: FarmRules = FarmRules()
 
 
 class StationEntry(_Strict):
@@ -48,6 +80,7 @@ class WindMachineEntry(_Strict):
     coverage_radius_m: float = Field(110.0, gt=0)
     fuel_l_per_h: float = 28.0
     electric_kw: float = 0.0
+    rules: WindRulesEntry | None = None
 
 
 class SprinklerEntry(_Strict):
@@ -60,6 +93,7 @@ class SprinklerEntry(_Strict):
     rotation_s: float = Field(60.0, gt=0)
     under_tree: bool = False
     source: str | None = None
+    rules: SprinklerRulesEntry | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -84,6 +118,7 @@ class HeaterEntry(_Strict):
     count: int = Field(gt=0)
     area_ha: float = Field(gt=0)
     burn_hours: float | None = Field(None, gt=0)
+    rules: HeaterRulesEntry | None = None
 
 
 class BlockEntry(_Strict):

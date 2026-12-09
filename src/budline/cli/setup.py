@@ -102,6 +102,27 @@ def farm_list() -> None:
             typer.echo(f"{f.id:4}  {f.name}  ({f.timezone})")
 
 
+@farm_app.command("rules")
+def farm_rules(path: Path) -> None:
+    """Print the rules each machine will actually run under once farm defaults and its own table are layered."""
+    from budline.equipment import codec
+    from budline.equipment import rules as rules_mod
+
+    try:
+        farm = load_farm(path)
+    except FarmFileError as exc:
+        for p in exc.problems:
+            typer.echo(f"error {p}", err=True)
+        raise typer.Exit(2) from None
+    for code, b in sorted(farm.blocks.items()):
+        for item in (*b.wind_machines, *b.sprinkler_zones, *b.heaters):
+            kind = codec.kind_of(item)
+            effective = rules_mod.to_dict(item.rules or rules_mod.BY_KIND[kind]())
+            tag = "tuned" if item.rules is not None else "default"
+            pairs = ", ".join(f"{k}={v:g}" for k, v in effective.items())
+            typer.echo(f"{code}/{codec.code_of(item)} ({kind}, {tag}): {pairs}")
+
+
 @farm_app.command("check")
 def farm_check(path: Path, strict: Annotated[bool, typer.Option("--strict", help="fail on warnings")] = False) -> None:
     """Load a farm file and point out things that are allowed but probably wrong."""
