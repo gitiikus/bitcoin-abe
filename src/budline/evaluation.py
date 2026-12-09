@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -21,7 +22,7 @@ from budline.db.models import (
 from budline.engine import Assessment, Block, EvaluationContext, StageState, evaluate_block
 from budline.forecast import forecast_night
 from budline.phenology import DEFAULT_TABLES, TableRegistry
-from budline.solar import night_for
+from budline.solar import Night, latest_sunrise, night_for
 from budline.stations.series import Series
 
 LOOKBACK = timedelta(hours=14)
@@ -49,26 +50,54 @@ def running_equipment(session: Session, block_pk: int) -> dict[str, datetime]:
     return {code: started for code, started in rows}
 
 
-def assessment_payload(a: Assessment, stage: StageState) -> dict:
-    return {
-        "stage": stage.stage,
-        "stage_progress": stage.progress,
-        "stage_source": stage.source,
-        "t90_c": a.threshold.t90_c,
-        "kill_fraction": a.kill_fraction_now,
-        "reasons": list(a.risk.reasons),
-        "minutes_below_t10": a.risk.minutes_below_t10,
-        "stations_used": list(a.canopy.stations_used),
-        "stale": list(a.canopy.stale),
-        "inversion_c": a.canopy.inversion_c,
-        "wind_mps": a.canopy.wind_mps,
-        "dew_point_c": a.canopy.dew_point_c,
-        "decisions": {
-            k: {"verdict": d.verdict.value, "reasons": list(d.reasons), "warnings": list(d.warnings)}
-            for k, d in a.decisions.items()
-        },
-        "notes": list(a.notes),
-    }
+@dataclass
+class FarmSnapshot:
+    """Everything evaluate_farm reads from the database, loaded once per run."""
+
+    farm: FarmRow
+    blocks: dict[str, Block]
+    block_pks: dict[str, int]
+    stations: dict[str, Series]
+    heights: dict[str, tuple[float, float]]
+    night: Night
+
+    @classmethod
+    def load(cls, session: Session, farm_id: int, now: datetime) -> FarmSnapshot:
+        farm = session.get(FarmRow, farm_id)
+        if farm is None:
+            raise LookupError(f"farm {farm_id} not found")
+        blocks = load_blocks(session, farm_id)
+        pks = dict(
+            session.execute(
+                select(BlockRow.code, BlockRow.id).where(BlockRow.farm_id == farm_id, BlockRow.archived.is_(False))
+            ).all()
+        )
+        codes = {link.station_id for b in blocks.values() for link in b.stations}
+        heights_q = select(StationRow.code, StationRow.canopy_height_m, StationRow.upper_height_m).where(
+            StationRow.farm_id == farm_id
+        )
+        return cls(
+            farm=farm,
+            blocks=blocks,
+            block_pks=pks,
+            stations=repo.series_for(session, farm_id, codes, now - LOOKBACK, now),
+            heights={code: (c, u) for code, c, u in session.execute(heights_q).all()},
+            night=night_for(now, farm.lat, farm.lon, ZoneInfo(farm.timezone)),
+        )
+
+
+def _store(session: Session, pk: int, a: Assessment, stage: StageState, now: datetime) -> AssessmentRow:
+    row = AssessmentRow(
+        block_id=pk,
+        evaluated_at=now,
+        level=int(a.level),
+        canopy_temp_c=a.canopy.temp_c,
+        t10_c=a.threshold.t10_c,
+        projected_min_c=a.projected_min_c,
+        payload=a.to_payload(stage),
+    )
+    session.add(row)
+    return row
 
 
 def evaluate_farm(
@@ -78,52 +107,24 @@ def evaluate_farm(
     registry: TableRegistry = DEFAULT_TABLES,
     stale_after: timedelta = timedelta(minutes=20),
 ) -> list[tuple[Assessment, AssessmentRow]]:
-    farm = session.get(FarmRow, farm_id)
-    if farm is None:
-        raise LookupError(f"farm {farm_id} not found")
-    blocks = load_blocks(session, farm_id)
-    pks = dict(
-        session.execute(
-            select(BlockRow.code, BlockRow.id).where(BlockRow.farm_id == farm_id, BlockRow.archived.is_(False))
-        ).all()
-    )
-    codes = {link.station_id for b in blocks.values() for link in b.stations}
-    stations = repo.series_for(session, farm_id, codes, now - LOOKBACK, now)
-    night = night_for(now, farm.lat, farm.lon, ZoneInfo(farm.timezone))
-    heights = {
-        code: (canopy, upper)
-        for code, canopy, upper in session.execute(
-            select(StationRow.code, StationRow.canopy_height_m, StationRow.upper_height_m).where(
-                StationRow.farm_id == farm_id
-            )
-        ).all()
-    }
-
+    snap = FarmSnapshot.load(session, farm_id, now)
+    in_night = snap.night.contains(now)
+    sunrise = latest_sunrise(snap.night, now, snap.farm.lat, snap.farm.lon)
     out = []
-    for code, block in sorted(blocks.items()):
-        pk = pks[code]
+    for code, block in sorted(snap.blocks.items()):
+        pk = snap.block_pks[code]
         stage = current_stage(session, pk, block, registry)
-        projection = _projection(block, stations, night)
         ctx = EvaluationContext(
             now=now,
-            sunrise=night.sunrise if night.contains(now) or now < night.sunrise else None,
+            sunrise=sunrise,
             running=running_equipment(session, pk),
             registry=registry,
             stale_after=stale_after,
-            sensor_heights=heights,
+            sensor_heights=snap.heights,
         )
-        a = evaluate_block(block, stage, stations, ctx, projection)
-        row = AssessmentRow(
-            block_id=pk,
-            evaluated_at=now,
-            level=int(a.level),
-            canopy_temp_c=a.canopy.temp_c,
-            t10_c=a.threshold.t10_c,
-            projected_min_c=a.projected_min_c,
-            payload=assessment_payload(a, stage),
-        )
-        session.add(row)
-        out.append((a, row))
+        projection = _projection(block, snap.stations, snap.night) if in_night else None
+        a = evaluate_block(block, stage, snap.stations, ctx, projection)
+        out.append((a, _store(session, pk, a, stage, now)))
     session.flush()
     return out
 

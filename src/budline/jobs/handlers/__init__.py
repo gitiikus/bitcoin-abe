@@ -1,11 +1,21 @@
 from __future__ import annotations
 
+from datetime import timedelta
+
 from budline.alerts.channels import Transport
 from budline.alerts.sender import SendPolicy
 from budline.jobs.handlers.alerting import make_sender, run_escalations, run_evaluate_farm, run_station_check
-from budline.jobs.handlers.common import ESCALATE, EVALUATE_FARM, INGEST_FILE, SEND_DELIVERIES, STATION_CHECK
+from budline.jobs.handlers.common import (
+    ESCALATE,
+    EVALUATE_FARM,
+    INGEST_FILE,
+    PURGE_JOBS,
+    SEND_DELIVERIES,
+    STATION_CHECK,
+)
 from budline.jobs.handlers.ingest import run_ingest_file
-from budline.jobs.worker import Registry
+from budline.jobs.queue import purge_finished
+from budline.jobs.worker import JobContext, Registry
 
 
 def build_registry(transports: dict[str, Transport] | None = None, send_policy: SendPolicy | None = None) -> Registry:
@@ -15,13 +25,20 @@ def build_registry(transports: dict[str, Transport] | None = None, send_policy: 
     reg.register(STATION_CHECK)(run_station_check)
     reg.register(ESCALATE)(run_escalations)
     reg.register(SEND_DELIVERIES)(make_sender(transports or {}, send_policy))
+    reg.register(PURGE_JOBS)(run_purge_jobs)
     return reg
+
+
+def run_purge_jobs(ctx: JobContext) -> dict:
+    keep = timedelta(days=int(ctx.payload.get("keep_days", 14)))
+    return {"purged": purge_finished(ctx.session, ctx.now - keep)}
 
 
 __all__ = [
     "ESCALATE",
     "EVALUATE_FARM",
     "INGEST_FILE",
+    "PURGE_JOBS",
     "SEND_DELIVERIES",
     "STATION_CHECK",
     "build_registry",

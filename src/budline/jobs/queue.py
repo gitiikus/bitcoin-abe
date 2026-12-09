@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from budline.db.models import JobRow
@@ -162,13 +162,16 @@ def extend_lease(session: Session, job: JobRow, now: datetime, lease: timedelta)
 
 
 def purge_finished(session: Session, older_than: datetime) -> int:
-    rows = session.scalars(
-        select(JobRow).where(
+    result = session.execute(
+        delete(JobRow)
+        .where(
             JobRow.status.in_((JobStatus.DONE.value, JobStatus.CANCELLED.value)),
             JobRow.finished_at < older_than,
         )
-    ).all()
-    for r in rows:
-        session.delete(r)
-    session.flush()
-    return len(rows)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount or 0
+
+
+def counts_by_status(session: Session) -> dict[str, int]:
+    return dict(session.execute(select(JobRow.status, func.count()).group_by(JobRow.status)).all())

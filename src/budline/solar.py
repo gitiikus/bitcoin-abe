@@ -131,3 +131,14 @@ def night_for(moment: datetime, lat: float, lon: float, tz: tzinfo) -> Night:
     local = moment.astimezone(tz)
     evening = local.date() if local.hour >= 12 else local.date() - timedelta(days=1)
     return frost_night(evening, lat, lon)
+
+
+def latest_sunrise(night: Night, now: datetime, lat: float, lon: float) -> datetime:
+    """The sunrise that equipment rules should measure against at this moment.
+
+    Before tonight's sunset that is this morning's sunrise, not tomorrow's;
+    otherwise an afternoon check would think the sun is not up yet.
+    """
+    if now >= night.sunset:
+        return night.sunrise
+    return frost_night(night.evening - timedelta(days=1), lat, lon).sunrise

@@ -213,3 +213,40 @@ def test_worker_ignores_kinds_it_cannot_handle(db, clock):
     with db.transaction() as s:
         enqueue(s, "mystery", now=clock())
     assert not Worker(db, Registry(), clock=clock).run_once()
+
+
+def test_run_forever_sleeps_only_when_idle(db, clock):
+    reg = Registry()
+    reg.register("noop")(lambda ctx: None)
+    with db.transaction() as s:
+        for _ in range(3):
+            enqueue(s, "noop", now=clock())
+    w = Worker(db, reg, clock=clock)
+    naps = []
+    total = w.run_forever(stop=lambda: len(naps) >= 2, sleep=naps.append, idle_s=1.5)
+    assert total == 3
+    assert naps == [1.5, 1.5]
+
+
+def test_counts_by_status(db):
+    with db.transaction() as s:
+        a = enqueue(s, "x", now=T0)
+        enqueue(s, "y", now=T0)
+        queue.complete(s, a, T0)
+        assert queue.counts_by_status(s) == {"done": 1, "queued": 1}
+
+
+def test_failure_message_keeps_traceback(db, clock):
+    reg = Registry()
+
+    @reg.register("boom")
+    def boom(ctx):
+        raise KeyError("station_id")
+
+    with db.transaction() as s:
+        enqueue(s, "boom", now=clock())
+    Worker(db, reg, clock=clock).run_once()
+    with db.transaction() as s:
+        err = s.scalar(select(JobRow.last_error))
+        assert "Traceback" in err
+        assert "KeyError: 'station_id'" in err

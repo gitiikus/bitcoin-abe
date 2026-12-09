@@ -31,3 +31,11 @@ class JobRow(Base):
     result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     finished_at: Mapped[datetime | None]
+
+
+class ScheduleStateRow(Base):
+    __tablename__ = "schedule_state"
+
+    task: Mapped[str] = mapped_column(String(80), primary_key=True)
+    last_enqueued_at: Mapped[datetime]
+    last_job_id: Mapped[int | None] = mapped_column(Integer)

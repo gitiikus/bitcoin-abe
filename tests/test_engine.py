@@ -207,3 +207,16 @@ def test_series_minutes_at_or_below():
     s = trailing_series("x", [0.0, -2.5, None, -2.6])
     assert s.minutes_at_or_below("air_temp_c", -2.2) == 20
     assert s.minutes_at_or_below("air_temp_c", -3.0) == 0
+
+
+def test_payload_is_json_ready():
+    import json
+
+    b = make_block(wind_machines=(WindMachine("wm1"),))
+    stations = {"st-a": trailing_series("st-a", [0.5, -1.9], upper_delta=2.5, rh=85, wind=0.3)}
+    a = evaluate_block(b, StageState("full_bloom", 0.2, source="scout"), stations, CTX)
+    payload = json.loads(json.dumps(a.to_payload(StageState("full_bloom", 0.2, source="scout"))))
+    assert payload["stage"] == "full_bloom"
+    assert payload["stage_source"] == "scout"
+    assert payload["decisions"]["wm1"]["verdict"] == "start"
+    assert "stage" not in a.to_payload()

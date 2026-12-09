@@ -56,6 +56,29 @@ class Assessment:
     def level(self) -> RiskLevel:
         return self.risk.level
 
+    def to_payload(self, stage: StageState | None = None) -> dict:
+        """Plain JSON-able view, stored with each assessment and served by the API."""
+        out = {
+            "t10_c": self.threshold.t10_c,
+            "t90_c": self.threshold.t90_c,
+            "kill_fraction": self.kill_fraction_now,
+            "reasons": list(self.risk.reasons),
+            "minutes_below_t10": self.risk.minutes_below_t10,
+            "stations_used": list(self.canopy.stations_used),
+            "stale": list(self.canopy.stale),
+            "inversion_c": self.canopy.inversion_c,
+            "wind_mps": self.canopy.wind_mps,
+            "dew_point_c": self.canopy.dew_point_c,
+            "decisions": {
+                k: {"verdict": d.verdict.value, "reasons": list(d.reasons), "warnings": list(d.warnings)}
+                for k, d in self.decisions.items()
+            },
+            "notes": list(self.notes),
+        }
+        if stage is not None:
+            out.update(stage=stage.stage, stage_progress=stage.progress, stage_source=stage.source)
+        return out
+
     def with_verdict(self, verdict: Verdict) -> list[str]:
         return [k for k, d in self.decisions.items() if d.verdict is verdict]
 

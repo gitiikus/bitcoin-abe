@@ -110,3 +110,17 @@ def test_bad_ingest_payloads_die_immediately(db, farm_id, payload):
     Worker(db, build_registry(), clock=lambda: NOW).run_once()
     with db.transaction() as s:
         assert s.scalar(select(JobRow.status)) == "dead"
+
+
+def test_sprinklers_stop_on_daytime_evaluation(db, farm_id):
+    observe(db, "b7", "full_bloom")
+    midday = datetime(2025, 4, 13, 20, 0, tzinfo=UTC)
+    with db.transaction() as s:
+        st = repo.station_by_code(s, farm_id, "nw-tower")
+        ingest_readings(s, st, [Reading("nw-tower", midday, air_temp_c=9.0, rh_pct=40)], midday)
+        eq = s.scalar(select(EquipmentRow).where(EquipmentRow.code == "z7a"))
+        s.add(EquipmentRunRow(equipment=eq, started_at=midday - timedelta(hours=12)))
+    with db.transaction() as s:
+        results = {a.block_id: a for a, _ in evaluate_farm(s, farm_id, midday)}
+        assert results["b7"].decisions["z7a"].verdict.value == "stop"
+        assert results["b7"].projected_min_c is None

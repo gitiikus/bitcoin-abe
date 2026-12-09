@@ -95,3 +95,12 @@ def test_night_for_local_noon_split(utc, evening):
     from zoneinfo import ZoneInfo
 
     assert night_for(utc, *WENATCHEE, ZoneInfo("America/Los_Angeles")).evening == evening
+
+
+def test_latest_sunrise_before_and_after_sunset():
+    from budline.solar import latest_sunrise
+
+    night = frost_night(date(2025, 4, 13), *WENATCHEE)
+    afternoon = night.sunset - timedelta(hours=4)
+    assert latest_sunrise(night, afternoon, *WENATCHEE) < afternoon
+    assert latest_sunrise(night, night.sunset + timedelta(hours=1), *WENATCHEE) == night.sunrise

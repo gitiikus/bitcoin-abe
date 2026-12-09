@@ -106,6 +106,22 @@ class Worker:
             n += 1
         return n
 
+    def run_forever(
+        self,
+        stop: Callable[[], bool],
+        sleep: Callable[[float], None],
+        idle_s: float = 2.0,
+        busy_batch: int = 50,
+    ) -> int:
+        """Poll until stop() says so. Sleeps only when a poll found nothing to do."""
+        total = 0
+        while not stop():
+            ran = self.drain(limit=busy_batch)
+            total += ran
+            if ran == 0:
+                sleep(idle_s)
+        return total
+
     def _execute(self, job_id: int) -> None:
         now = self.clock()
         with self.db.transaction() as s:
@@ -115,26 +131,27 @@ class Worker:
             def spawn(kind: str, payload: dict | None = None, **kw) -> JobRow:
                 return queue.enqueue(s, kind, payload, now=now, **kw)
 
-            ctx = JobContext(s, job, now, spawn)
             savepoint = s.begin_nested()
             try:
-                result = handler(ctx) if handler else None
-                savepoint.commit()
-            except PermanentError as exc:
+                result = handler(JobContext(s, job, now, spawn)) if handler else None
+            except Exception as exc:
                 savepoint.rollback()
-                job.attempts = job.max_attempts
-                queue.fail(s, job, now, f"permanent: {exc}", self.backoff)
-                self._count(job, failed=True)
-                log.warning("job %s %s gave up: %s", job.id, job.kind, exc)
+                self._record_failure(s, job, now, exc)
                 return
-            except Exception:
-                savepoint.rollback()
-                queue.fail(s, job, now, traceback.format_exc(), self.backoff)
-                self._count(job, failed=True)
-                log.exception("job %s %s failed", job.id, job.kind)
-                return
+            savepoint.commit()
             queue.complete(s, job, now, result)
             self._count(job)
+
+    def _record_failure(self, session: Session, job: JobRow, now: datetime, exc: Exception) -> None:
+        if isinstance(exc, PermanentError):
+            job.attempts = job.max_attempts
+            message = f"permanent: {exc}"
+            log.warning("job %s %s gave up: %s", job.id, job.kind, exc)
+        else:
+            message = "".join(traceback.format_exception(exc))
+            log.error("job %s %s failed: %s", job.id, job.kind, exc)
+        queue.fail(session, job, now, message, self.backoff)
+        self._count(job, failed=True)
 
     def _count(self, job: JobRow, failed: bool = False) -> None:
         self.stats.ran += 1

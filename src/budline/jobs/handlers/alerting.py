@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import asdict
+
 from budline.alerts import AlertKind, due_escalations, frost_signals, reconcile, station_signals
 from budline.alerts.channels import Transport
 from budline.alerts.sender import SendPolicy, send_due
@@ -45,12 +47,8 @@ def run_escalations(ctx: JobContext) -> dict:
 def make_sender(transports: dict[str, Transport], policy: SendPolicy | None = None):
     def run_send_deliveries(ctx: JobContext) -> dict:
         report = send_due(ctx.session, ctx.now, transports, policy)
-        return {
-            "sent": report.sent,
-            "failed": report.failed,
-            "deferred": report.deferred,
-            "gave_up": report.gave_up,
-            "no_transport": report.no_transport,
-        }
+        out = asdict(report)
+        out["errors"] = out["errors"][:20]
+        return out
 
     return run_send_deliveries
