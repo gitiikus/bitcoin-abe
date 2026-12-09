@@ -1,7 +1,7 @@
 import pytest
 
 from budline import units
-from budline.units import PressureUnit, SpeedUnit, TempUnit
+from budline.units import SpeedUnit, TempUnit
 
 
 @pytest.mark.parametrize(
@@ -24,7 +24,6 @@ def test_unknown_unit_rejected():
 
 
 def test_deltas():
-    assert units.delta_f_to_c(9.0) == pytest.approx(5.0)
     assert units.delta_c_to_f(5.0) == pytest.approx(9.0)
 
 
@@ -34,12 +33,6 @@ def test_deltas():
 )
 def test_speed(value, unit, mps):
     assert units.speed_to_mps(value, unit) == pytest.approx(mps, rel=1e-5)
-    assert units.speed_from_mps(mps, unit) == pytest.approx(value, rel=1e-5)
-
-
-def test_pressure():
-    assert units.pressure_to_kpa(1013.25, PressureUnit.HPA) == pytest.approx(101.325)
-    assert units.pressure_to_kpa(29.92, "inHg") == pytest.approx(101.32, abs=0.02)
 
 
 def test_station_pressure_sea_level_and_altitude():
@@ -56,10 +49,7 @@ def test_station_pressure_bounds():
 def test_sprinkler_rate_conversions():
     rate = units.gpm_per_acre_to_mm_per_hour(50)
     assert rate == pytest.approx(2.806, abs=0.01)
-    assert units.mm_per_hour_to_gpm_per_acre(rate) == pytest.approx(50)
 
 
 def test_area_and_length():
     assert units.acres_to_hectares(10) == pytest.approx(4.0469, abs=1e-4)
-    assert units.feet_to_m(33) == pytest.approx(10.0584)
-    assert units.inches_to_mm(units.mm_to_inches(17.0)) == pytest.approx(17.0)

@@ -122,3 +122,27 @@ def test_sprinklers_stop_on_daytime_evaluation(db, farm_id):
         results = {a.block_id: a for a, _ in evaluate_farm(s, farm_id, midday)}
         assert results["b7"].decisions["z7a"].verdict.value == "stop"
         assert results["b7"].projected_min_c is None
+
+
+def test_worker_settings_reach_handlers(db, farm_id):
+    from budline.config import Settings
+
+    seed_cold_night(db, farm_id)
+    later = NOW + timedelta(minutes=45)
+    with db.transaction() as s:
+        enqueue(s, EVALUATE_FARM, {"farm_id": farm_id}, now=later)
+    lax = Settings(stale_station_minutes=60, display_units="F")
+    Worker(db, build_registry(), clock=lambda: later, settings=lax).drain()
+    with db.transaction() as s:
+        rows = s.scalars(select(AssessmentRow)).all()
+        assert any(r.canopy_temp_c is not None for r in rows)
+
+
+def test_default_settings_treat_old_readings_as_stale(db, farm_id):
+    seed_cold_night(db, farm_id)
+    later = NOW + timedelta(minutes=45)
+    with db.transaction() as s:
+        enqueue(s, EVALUATE_FARM, {"farm_id": farm_id}, now=later)
+    Worker(db, build_registry(), clock=lambda: later).drain()
+    with db.transaction() as s:
+        assert all(r.canopy_temp_c is None for r in s.scalars(select(AssessmentRow)))

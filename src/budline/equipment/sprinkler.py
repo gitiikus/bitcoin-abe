@@ -117,7 +117,7 @@ def _wet_bulb(cond: Conditions) -> float | None:
         return cond.wet_bulb_c
     if cond.dew_point_c is None:
         return None
-    return psychro.wet_bulb(cond.canopy_temp_c, min(cond.dew_point_c, cond.canopy_temp_c))
+    return psychro.wet_bulb(cond.canopy_temp_c, min(cond.dew_point_c, cond.canopy_temp_c), cond.pressure_kpa)
 
 
 def _decide_off(cond: Conditions, rules: SprinklerRules) -> tuple[Verdict, str]:
@@ -125,7 +125,7 @@ def _decide_off(cond: Conditions, rules: SprinklerRules) -> tuple[Verdict, str]:
         if cond.margin_c <= rules.start_margin_c + 1.5:
             return Verdict.START, "no dew point, starting on a wide air temp margin"
         return Verdict.STAY_OFF, "no dew point reading"
-    trigger = start_air_temp(cond.critical_temp_c, cond.dew_point_c, rules.start_margin_c)
+    trigger = start_air_temp(cond.critical_temp_c, cond.dew_point_c, rules.start_margin_c, cond.pressure_kpa)
     if cond.canopy_temp_c <= trigger:
         return Verdict.START, f"air {cond.canopy_temp_c:.1f}C at or below start temp {trigger:.1f}C"
     return Verdict.STAY_OFF, f"start temp is {trigger:.1f}C"

@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from budline.config.settings import Settings
 from budline.db.models import JobRow
 from budline.db.session import Database
 from budline.jobs import queue
@@ -31,6 +32,8 @@ class JobContext:
     job: JobRow
     now: datetime
     enqueue: Callable[..., JobRow]
+    settings: Settings = field(default_factory=Settings)
+    heartbeat: Callable[[], bool] = lambda: True
 
     @property
     def payload(self) -> dict[str, Any]:
@@ -79,7 +82,9 @@ class Worker:
         lease: timedelta = timedelta(minutes=2),
         backoff: Backoff | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        settings: Settings | None = None,
     ) -> None:
+        self.settings = settings or Settings()
         self.db = db
         self.registry = registry
         self.name = name or default_worker_name()
@@ -131,9 +136,12 @@ class Worker:
             def spawn(kind: str, payload: dict | None = None, **kw) -> JobRow:
                 return queue.enqueue(s, kind, payload, now=now, **kw)
 
+            def beat() -> bool:
+                return self._heartbeat(job_id)
+
             savepoint = s.begin_nested()
             try:
-                result = handler(JobContext(s, job, now, spawn)) if handler else None
+                result = handler(JobContext(s, job, now, spawn, self.settings, beat)) if handler else None
             except Exception as exc:
                 savepoint.rollback()
                 self._record_failure(s, job, now, exc)
@@ -141,6 +149,24 @@ class Worker:
             savepoint.commit()
             queue.complete(s, job, now, result)
             self._count(job)
+
+    def _heartbeat(self, job_id: int) -> bool:
+        """Push the lease out from a separate connection so other workers see it before we commit.
+
+        Handlers that chew through big logger files call this between chunks.
+        Returns False if the lease could not be renewed, in which case the job
+        may already have been handed to someone else.
+        """
+        try:
+            with self.db.transaction() as s:
+                job = s.get(JobRow, job_id)
+                if job is None or job.locked_by != self.name:
+                    return False
+                queue.extend_lease(s, job, self.clock(), self.lease)
+            return True
+        except Exception:
+            log.warning("could not renew lease on job %s", job_id, exc_info=True)
+            return False
 
     def _record_failure(self, session: Session, job: JobRow, now: datetime, exc: Exception) -> None:
         if isinstance(exc, PermanentError):

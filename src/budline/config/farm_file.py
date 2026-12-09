@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from budline import units
 from budline.engine.model import Block, StationLink
 from budline.equipment import WaterSource, codec
 from budline.equipment.base import PowerSource
@@ -54,11 +55,27 @@ class WindMachineEntry(_Strict):
 
 class SprinklerEntry(_Strict):
     id: str
-    area_ha: float = Field(gt=0)
-    rate_mm_h: float = Field(gt=0)
+    area_ha: float | None = Field(None, gt=0)
+    area_ac: float | None = Field(None, gt=0, exclude=True)
+    rate_mm_h: float | None = Field(None, gt=0)
+    rate_gpm_per_acre: float | None = Field(None, gt=0, exclude=True)
     rotation_s: float = Field(60.0, gt=0)
     under_tree: bool = False
     source: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _imperial(cls, data):
+        if isinstance(data, dict):
+            data = _one_of(data, "area_ha", "area_ac", units.acres_to_hectares)
+            data = _one_of(data, "rate_mm_h", "rate_gpm_per_acre", units.gpm_per_acre_to_mm_per_hour)
+        return data
+
+    @model_validator(mode="after")
+    def _required(self) -> SprinklerEntry:
+        if self.area_ha is None or self.rate_mm_h is None:
+            raise ValueError(f"zone {self.id} needs an area and an application rate")
+        return self
 
 
 class HeaterEntry(_Strict):
@@ -75,6 +92,7 @@ class BlockEntry(_Strict):
     crop: str
     variety: str | None = None
     area_ha: float = Field(gt=0)
+    area_ac: float | None = Field(None, gt=0, exclude=True)
     elevation_m: float = 0.0
     lat: float | None = None
     lon: float | None = None
@@ -84,6 +102,13 @@ class BlockEntry(_Strict):
     sprinkler_zones: list[SprinklerEntry] = []
     heaters: list[HeaterEntry] = []
     tags: list[str] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def _imperial(cls, data):
+        if isinstance(data, dict):
+            data = _one_of(data, "area_ha", "area_ac", units.acres_to_hectares)
+        return data
 
 
 class WaterEntry(_Strict):
@@ -119,6 +144,15 @@ class FarmFileModel(_Strict):
                 if z.source is not None and z.source not in sources:
                     raise ValueError(f"zone {z.id} draws from unknown water source {z.source!r}")
         return self
+
+
+def _one_of(data: dict, metric: str, imperial: str, convert) -> dict:
+    has_metric, has_imperial = data.get(metric) is not None, data.get(imperial) is not None
+    if has_metric and has_imperial:
+        raise ValueError(f"give {metric} or {imperial}, not both")
+    if has_imperial:
+        data = {**data, metric: round(convert(float(data[imperial])), 4)}
+    return data
 
 
 def _unique(kind: str, ids: list[str]) -> None:

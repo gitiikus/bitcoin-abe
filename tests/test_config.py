@@ -146,3 +146,26 @@ def test_station_entries_build_importers(hillside_farm):
     assert isinstance(imp(farm.stations["hilltop"]), WeatherLinkImporter)
     pushed = parse_farm(base_farm(stations=[{"id": "p"}]))
     assert imp(pushed.stations["p"]) is None
+
+
+def test_imperial_inputs_convert():
+    blocks = [{"id": "a", "name": "A", "crop": "apple", "area_ac": 10,
+               "sprinkler_zones": [{"id": "z", "area_ac": 5, "rate_gpm_per_acre": 50}]}]
+    farm = parse_farm(base_farm(blocks=blocks))
+    b = farm.blocks["a"]
+    assert b.area_ha == pytest.approx(4.0469, abs=1e-3)
+    z = b.sprinkler_zones[0]
+    assert z.area_ha == pytest.approx(2.0234, abs=1e-3)
+    assert z.rate_mm_h == pytest.approx(2.806, abs=1e-3)
+
+
+def test_metric_and_imperial_together_rejected():
+    blocks = [{"id": "a", "name": "A", "crop": "apple", "area_ha": 4, "area_ac": 10}]
+    with pytest.raises(FarmFileError, match="not both"):
+        parse_farm(base_farm(blocks=blocks))
+
+
+def test_zone_without_rate_is_reported():
+    blocks = [{"id": "a", "name": "A", "crop": "apple", "area_ha": 1, "sprinkler_zones": [{"id": "z", "area_ha": 1}]}]
+    with pytest.raises(FarmFileError, match="needs an area and an application rate"):
+        parse_farm(base_farm(blocks=blocks))

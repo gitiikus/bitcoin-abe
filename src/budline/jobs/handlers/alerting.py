@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from datetime import timedelta
 
-from budline.alerts import AlertKind, due_escalations, frost_signals, reconcile, station_signals
+from budline.alerts import AlertKind, AlertPolicy, due_escalations, frost_signals, reconcile, station_signals
 from budline.alerts.channels import Transport
 from budline.alerts.messages import Formatter
 from budline.alerts.sender import SendPolicy, send_due
-from budline.config import get_settings
 from budline.evaluation import evaluate_farm
 from budline.jobs.handlers.common import SEND_DELIVERIES, changes, farm_of
 from budline.jobs.worker import JobContext
-from budline.stations.health import station_health
+from budline.stations.health import HealthPolicy, station_health
 
 
 def _kick_sender(ctx: JobContext, outcomes) -> None:
@@ -20,9 +20,10 @@ def _kick_sender(ctx: JobContext, outcomes) -> None:
 
 def run_evaluate_farm(ctx: JobContext) -> dict:
     farm = farm_of(ctx)
-    results = evaluate_farm(ctx.session, farm.id, ctx.now)
+    stale = timedelta(minutes=ctx.settings.stale_station_minutes)
+    results = evaluate_farm(ctx.session, farm.id, ctx.now, stale_after=stale)
     assessments = [a for a, _ in results]
-    fmt = Formatter(get_settings().display_units)
+    fmt = Formatter(ctx.settings.display_units)
     outcomes = reconcile(ctx.session, farm.id, frost_signals(assessments, fmt), ctx.now, kinds=[AlertKind.FROST])
     _kick_sender(ctx, outcomes)
     return {
@@ -34,7 +35,7 @@ def run_evaluate_farm(ctx: JobContext) -> dict:
 
 def run_station_check(ctx: JobContext) -> dict:
     farm = farm_of(ctx)
-    health = station_health(ctx.session, farm.id, ctx.now)
+    health = station_health(ctx.session, farm.id, ctx.now, HealthPolicy.from_settings(ctx.settings))
     outcomes = reconcile(ctx.session, farm.id, station_signals(health), ctx.now, kinds=[AlertKind.STATION])
     _kick_sender(ctx, outcomes)
     return {"stations": {h.code: h.status.value for h in health}, "alerts": changes(outcomes)}
@@ -42,7 +43,8 @@ def run_station_check(ctx: JobContext) -> dict:
 
 def run_escalations(ctx: JobContext) -> dict:
     farm = farm_of(ctx)
-    outcomes = due_escalations(ctx.session, farm.id, ctx.now)
+    policy = AlertPolicy(escalate_after=timedelta(minutes=ctx.settings.alerts.escalate_after_minutes))
+    outcomes = due_escalations(ctx.session, farm.id, ctx.now, policy)
     _kick_sender(ctx, outcomes)
     return {"escalated": [o.alert.subject for o in outcomes]}
 

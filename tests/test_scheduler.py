@@ -6,7 +6,7 @@ from sqlalchemy import select
 from budline.db.models import FarmRow, JobRow
 from budline.jobs import Worker
 from budline.jobs.handlers import build_registry
-from budline.jobs.scheduler import DEFAULT_TASKS, Scheduler, Season, Task, run_loop
+from budline.jobs.scheduler import DEFAULT_TASKS, Scheduler, Season, Task
 
 NIGHT = datetime(2025, 4, 13, 10, 0, tzinfo=UTC)
 NOON = datetime(2025, 4, 13, 19, 0, tzinfo=UTC)
@@ -115,6 +115,6 @@ def test_purge_job(db):
 
 def test_run_loop_stops(db, farm):
     calls = []
-    n = run_loop(db, Scheduler(), clock=lambda: NIGHT, sleep=calls.append, stop=lambda: len(calls) >= 3)
+    n = Scheduler().run_forever(db, clock=lambda: NIGHT, sleep=calls.append, stop=lambda: len(calls) >= 3)
     assert n == 3
     assert calls == [30.0, 30.0, 30.0]

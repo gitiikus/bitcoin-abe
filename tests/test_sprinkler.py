@@ -169,3 +169,15 @@ def test_plan_water_flags_unmapped_zones():
 def test_plan_water_bad_window():
     with pytest.raises(ValueError):
         sp.plan_water([], WaterSource("p", 10), NOW, NOW)
+
+
+def test_high_blocks_start_sprinklers_warmer():
+    from budline.units import station_pressure_kpa
+
+    low = sp.start_air_temp(CRIT, -8.0)
+    high = sp.start_air_temp(CRIT, -8.0, pressure_kpa=station_pressure_kpa(900))
+    assert high > low
+    trigger_low = low - 0.05
+    assert sp.decide(zone(), cond(trigger_low, dew=-8.0), None).verdict is Verdict.START
+    hill = conditions(high - 0.05, dew_point_c=-8.0, pressure_kpa=station_pressure_kpa(900))
+    assert sp.decide(zone(), hill, None).verdict is Verdict.START

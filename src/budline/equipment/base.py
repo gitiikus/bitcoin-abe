@@ -30,6 +30,7 @@ class Conditions:
     sunrise: datetime | None = None
     dew_point_c: float | None = None
     wet_bulb_c: float | None = None
+    pressure_kpa: float = 101.325
 
     @property
     def margin_c(self) -> float:
@@ -49,10 +50,6 @@ class Decision:
     @property
     def running(self) -> bool:
         return self.verdict in (Verdict.START, Verdict.KEEP_RUNNING)
-
-    @property
-    def changes_state(self) -> bool:
-        return self.verdict in (Verdict.START, Verdict.STOP)
 
 
 def ran_for(cond: Conditions, running_since: datetime | None) -> timedelta | None:

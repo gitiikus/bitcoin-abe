@@ -12,6 +12,7 @@ from budline.forecast import Projection
 from budline.inversion import profile_from_reading
 from budline.phenology import DEFAULT_TABLES, StageThreshold, TableRegistry
 from budline.stations.series import Series
+from budline.units import station_pressure_kpa
 
 
 @dataclass(frozen=True)
@@ -209,6 +210,7 @@ def evaluate_block(
         wind_mps=canopy.wind_mps,
         sunrise=ctx.sunrise,
         dew_point_c=canopy.dew_point_c,
+        pressure_kpa=station_pressure_kpa(block.elevation_m),
     )
     out.decisions = _equipment_decisions(block, cond, ctx.running)
     return out

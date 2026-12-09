@@ -71,7 +71,9 @@ def test_wet_bulb(t, td, expected):
 
 
 def test_wet_bulb_drops_with_altitude():
-    assert psychro.wet_bulb_at_elevation(5.0, -5.0, 1500) < psychro.wet_bulb(5.0, -5.0)
+    from budline.units import station_pressure_kpa
+
+    assert psychro.wet_bulb(5.0, -5.0, station_pressure_kpa(1500)) < psychro.wet_bulb(5.0, -5.0)
 
 
 def test_wet_bulb_rejects_inverted_inputs():
@@ -92,7 +94,3 @@ def test_air_temp_for_wet_bulb_when_dew_point_high():
 
 def test_drier_air_needs_warmer_start():
     assert psychro.air_temp_for_wet_bulb(-1.0, -12.0) > psychro.air_temp_for_wet_bulb(-1.0, -3.0)
-
-
-def test_evaporative_cooling_depth_positive():
-    assert psychro.evaporative_cooling_depth(3.0, -8.0) > 2.0

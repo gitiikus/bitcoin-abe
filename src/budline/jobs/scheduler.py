@@ -64,6 +64,22 @@ class Scheduler:
         self.tasks = list(tasks)
         self.season = season or Season()
 
+    def run_forever(
+        self,
+        db,
+        clock: Callable[[], datetime],
+        sleep: Callable[[float], None],
+        stop: Callable[[], bool],
+        every_s: float = 30.0,
+    ) -> int:
+        ticks = 0
+        while not stop():
+            with db.transaction() as s:
+                self.tick(s, clock())
+            ticks += 1
+            sleep(every_s)
+        return ticks
+
     def tick(self, session: Session, now: datetime) -> TickReport:
         report = TickReport()
         farms = session.scalars(select(FarmRow).order_by(FarmRow.id)).all()
@@ -127,14 +143,3 @@ class Scheduler:
         else:
             row.last_enqueued_at = now
             row.last_job_id = job_id
-
-
-def run_loop(db, scheduler: Scheduler, clock: Callable[[], datetime], sleep: Callable[[float], None],
-             stop: Callable[[], bool], every_s: float = 30.0) -> int:
-    ticks = 0
-    while not stop():
-        with db.transaction() as s:
-            scheduler.tick(s, clock())
-        ticks += 1
-        sleep(every_s)
-    return ticks

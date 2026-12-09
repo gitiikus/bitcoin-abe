@@ -3,7 +3,6 @@ from __future__ import annotations
 import math
 
 from budline.numeric import bisect, expand_bracket
-from budline.units import station_pressure_kpa
 
 MAGNUS_A = 17.625
 MAGNUS_B = 243.04
@@ -70,10 +69,6 @@ def wet_bulb(
     return bisect(residual, lo, hi, tol=tolerance / 2)
 
 
-def wet_bulb_at_elevation(temp_c: float, dew_point_c: float, elevation_m: float) -> float:
-    return wet_bulb(temp_c, dew_point_c, station_pressure_kpa(elevation_m))
-
-
 def air_temp_for_wet_bulb(
     target_wet_bulb_c: float,
     dew_point_c: float,
@@ -88,10 +83,6 @@ def air_temp_for_wet_bulb(
 
     lo, hi = expand_bracket(gap, target_wet_bulb_c, target_wet_bulb_c + 40.0, step=20.0, limit=120.0, grow="hi")
     return bisect(gap, lo, hi, tol=1e-5)
-
-
-def evaporative_cooling_depth(temp_c: float, dew_point_c: float, pressure_kpa: float = SEA_LEVEL_KPA) -> float:
-    return temp_c - wet_bulb(temp_c, dew_point_c, pressure_kpa)
 
 
 def _check_rh(rh_pct: float) -> None:

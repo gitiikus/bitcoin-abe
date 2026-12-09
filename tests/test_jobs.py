@@ -250,3 +250,38 @@ def test_failure_message_keeps_traceback(db, clock):
         err = s.scalar(select(JobRow.last_error))
         assert "Traceback" in err
         assert "KeyError: 'station_id'" in err
+
+
+def test_heartbeat_extends_lease_from_outside_the_job_transaction(db, clock):
+    reg = Registry()
+    seen = {}
+
+    @reg.register("slow")
+    def slow(ctx):
+        clock.advance(minutes=1, seconds=30)
+        seen["renewed"] = ctx.heartbeat()
+        with db.transaction() as other:
+            seen["locked_until"] = other.get(JobRow, ctx.job.id).locked_until
+        return None
+
+    with db.transaction() as s:
+        enqueue(s, "slow", now=clock())
+    Worker(db, reg, name="w1", clock=clock, lease=timedelta(minutes=2)).run_once()
+    assert seen["renewed"] is True
+    assert seen["locked_until"] == T0 + timedelta(minutes=3, seconds=30)
+
+
+def test_heartbeat_refuses_after_losing_the_job(db, clock):
+    reg = Registry()
+    seen = {}
+
+    @reg.register("slow")
+    def slow(ctx):
+        with db.transaction() as other:
+            other.get(JobRow, ctx.job.id).locked_by = "thief"
+        seen["renewed"] = ctx.heartbeat()
+
+    with db.transaction() as s:
+        enqueue(s, "slow", now=clock())
+    Worker(db, reg, name="w1", clock=clock).run_once()
+    assert seen["renewed"] is False
