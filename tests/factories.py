@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from budline.engine import Block, StationLink
+from budline.stations import Reading
+from budline.stations.series import Series
+
+FROST_NIGHT = datetime(2025, 4, 12, 11, 0, tzinfo=UTC)
+
+
+def trailing_series(
+    station: str,
+    temps: list[float | None],
+    end: datetime = FROST_NIGHT,
+    step_min: int = 10,
+    upper_delta: float | None = None,
+    rh: float | None = None,
+    wind: float | None = None,
+) -> Series:
+    """Readings spaced step_min apart, the last one landing on end."""
+    n = len(temps)
+    out = []
+    for i, t in enumerate(temps):
+        out.append(
+            Reading(
+                station,
+                end - timedelta(minutes=step_min * (n - 1 - i)),
+                air_temp_c=t,
+                upper_temp_c=None if upper_delta is None or t is None else t + upper_delta,
+                rh_pct=rh,
+                wind_speed_mps=wind,
+            )
+        )
+    return Series(out)
+
+
+def leading_series(station: str, start: datetime, step_min: int, **columns: list[float | None]) -> Series:
+    """Readings from start forward, one column list per measured field."""
+    lengths = {len(v) for v in columns.values()}
+    if len(lengths) != 1:
+        raise ValueError("columns differ in length")
+    (n,) = lengths
+    return Series(
+        Reading(station, start + timedelta(minutes=step_min * i), **{k: v[i] for k, v in columns.items()})
+        for i in range(n)
+    )
+
+
+def make_block(**overrides) -> Block:
+    base = {
+        "block_id": "b7",
+        "name": "Lower Gala",
+        "crop": "apple",
+        "area_ha": 4.0,
+        "lat": 47.4,
+        "lon": -120.3,
+        "stations": (StationLink("st-a"),),
+    }
+    base.update(overrides)
+    return Block(**base)

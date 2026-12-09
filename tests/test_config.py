@@ -1,5 +1,4 @@
 import math
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -7,8 +6,6 @@ from pydantic import ValidationError
 from budline.config import FarmFileError, load_farm, load_settings, parse_farm
 from budline.config.settings import Settings
 from budline.equipment.base import PowerSource
-
-FIX = Path(__file__).parent / "fixtures" / "farms"
 
 
 def base_farm(**extra):
@@ -63,8 +60,8 @@ def test_production_checks():
     assert ok.check_production() == []
 
 
-def test_load_farm_fixture():
-    farm = load_farm(FIX / "hillside.toml")
+def test_load_farm_fixture(hillside_farm):
+    farm = hillside_farm
     assert farm.name == "Hillside Orchards"
     assert str(farm.tz) == "America/Los_Angeles"
     b7 = farm.blocks["b7"]
@@ -131,10 +128,10 @@ def test_broken_toml(tmp_path):
         load_farm(p)
 
 
-def test_station_entries_build_importers():
+def test_station_entries_build_importers(hillside_farm):
     from budline.stations.importers import Toa5Importer, WeatherLinkImporter
 
-    farm = load_farm(FIX / "hillside.toml")
+    farm = hillside_farm
     toa = farm.stations["nw-tower"].importer(farm.tz)
     assert isinstance(toa, Toa5Importer)
     assert toa.columns["AirTC_10m_Avg"] == "upper_temp_c"

@@ -9,9 +9,9 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from budline.engine.model import Block, StationLink
-from budline.equipment import SprinklerZone, WaterSource, WindMachine
+from budline.equipment import WaterSource, codec
 from budline.equipment.base import PowerSource
-from budline.equipment.heater import HeaterKind, HeaterSet
+from budline.equipment.heater import HeaterKind
 from budline.phenology import DEFAULT_TABLES, TableRegistry
 
 
@@ -202,8 +202,11 @@ def parse_farm(data: dict, registry: TableRegistry = DEFAULT_TABLES) -> Farm:
 
 
 def _block(b: BlockEntry, farm: FarmSection) -> Block:
-    from datetime import timedelta
-
+    wind = [codec.from_spec(codec.WIND, m.id, m.model_dump(exclude={"id"})) for m in b.wind_machines]
+    zones = [
+        codec.from_spec(codec.SPRINKLER, z.id, z.model_dump(exclude={"id", "source"})) for z in b.sprinkler_zones
+    ]
+    heaters = [codec.from_spec(codec.HEATER, h.id, h.model_dump(exclude={"id"})) for h in b.heaters]
     return Block(
         block_id=b.id,
         name=b.name,
@@ -215,30 +218,9 @@ def _block(b: BlockEntry, farm: FarmSection) -> Block:
         elevation_m=b.elevation_m,
         cold_offset_c=b.cold_offset_c,
         stations=tuple(StationLink(s.id, s.weight, s.offset_c) for s in b.stations),
-        wind_machines=tuple(
-            WindMachine(
-                m.id,
-                hub_height_m=m.hub_height_m,
-                coverage_radius_m=m.coverage_radius_m,
-                power=m.power,
-                fuel_l_per_h=m.fuel_l_per_h,
-                electric_kw=m.electric_kw,
-            )
-            for m in b.wind_machines
-        ),
-        sprinkler_zones=tuple(
-            SprinklerZone(z.id, z.area_ha, z.rate_mm_h, z.rotation_s, z.under_tree) for z in b.sprinkler_zones
-        ),
-        heaters=tuple(
-            HeaterSet(
-                h.id,
-                h.kind,
-                h.count,
-                h.area_ha,
-                burn_limit=timedelta(hours=h.burn_hours) if h.burn_hours else None,
-            )
-            for h in b.heaters
-        ),
+        wind_machines=tuple(wind),
+        sprinkler_zones=tuple(zones),
+        heaters=tuple(heaters),
         tags=frozenset(b.tags),
     )
 

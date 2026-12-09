@@ -1,9 +1,10 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
 
 from budline.inversion import InversionClass, Profile, classify, profile_from_reading, trend
 from budline.stations import Reading
+from tests.factories import leading_series
 
 T0 = datetime(2025, 4, 12, 9, 0, tzinfo=UTC)
 
@@ -61,10 +62,7 @@ def test_profile_from_reading():
 
 
 def _series(values, step_min=15):
-    return [
-        Reading("t", T0 + timedelta(minutes=i * step_min), air_temp_c=0.0, upper_temp_c=v)
-        for i, v in enumerate(values)
-    ]
+    return leading_series("t", T0, step_min, air_temp_c=[0.0] * len(values), upper_temp_c=list(values))
 
 
 def test_trend_rising_and_collapsing():

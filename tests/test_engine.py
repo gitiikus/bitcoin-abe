@@ -4,7 +4,6 @@ import pytest
 
 from budline.config import Settings
 from budline.engine import (
-    Block,
     EvaluationContext,
     RiskBands,
     RiskLevel,
@@ -21,50 +20,19 @@ from budline.forecast import Projection
 from budline.phenology import DEFAULT_TABLES, critical_table
 from budline.stations import Reading
 from budline.stations.series import Series
+from tests.factories import FROST_NIGHT, make_block, trailing_series
 
-NOW = datetime(2025, 4, 12, 11, 0, tzinfo=UTC)
+NOW = FROST_NIGHT
 SUNRISE = datetime(2025, 4, 12, 13, 20, tzinfo=UTC)
 BLOOM = critical_table("apple").stage("full_bloom")
 CTX = EvaluationContext(NOW)
 
 
-def series(station, temps, step=10, upper=None, rh=None, wind=None):
-    n = len(temps)
-    out = []
-    for i, t in enumerate(temps):
-        at = NOW - timedelta(minutes=step * (n - 1 - i))
-        out.append(
-            Reading(
-                station,
-                at,
-                air_temp_c=t,
-                upper_temp_c=None if upper is None else t + upper,
-                rh_pct=rh,
-                wind_speed_mps=wind,
-            )
-        )
-    return Series(out)
-
-
-def block(**kw):
-    base = {
-        "block_id": "b7",
-        "name": "Lower Gala",
-        "crop": "apple",
-        "area_ha": 4.0,
-        "lat": 47.4,
-        "lon": -120.3,
-        "stations": (StationLink("st-a"),),
-    }
-    base.update(kw)
-    return Block(**base)
-
-
 def test_block_validation():
     with pytest.raises(ValueError):
-        block(area_ha=0)
+        make_block(area_ha=0)
     with pytest.raises(ValueError):
-        block(stations=(StationLink("a"), StationLink("a")))
+        make_block(stations=(StationLink("a"), StationLink("a")))
     with pytest.raises(ValueError):
         StationLink("a", weight=0)
     with pytest.raises(ValueError):
@@ -72,14 +40,14 @@ def test_block_validation():
 
 
 def test_block_threshold_interpolates():
-    b = block()
+    b = make_block()
     th = b.threshold(DEFAULT_TABLES, StageState("green_tip", 0.5))
     table = critical_table("apple")
     assert th.t10_c == pytest.approx((table.stage("green_tip").t10_c + table.stage("half_inch_green").t10_c) / 2)
 
 
 def test_equipment_ids():
-    b = block(
+    b = make_block(
         wind_machines=(WindMachine("wm1"),),
         sprinkler_zones=(SprinklerZone("z1", 2, 3),),
         heaters=(HeaterSet("h1", HeaterKind.PROPANE, 30, 1),),
@@ -88,7 +56,7 @@ def test_equipment_ids():
 
 
 def test_minutes_below_counts_trailing_run():
-    s = series("a", [0.0, -2.5, -2.6, -3.0, -3.1])
+    s = trailing_series("a", [0.0, -2.5, -2.6, -3.0, -3.1])
     assert minutes_below(s, -2.22, 0.0, NOW - timedelta(hours=1)) == 30
     assert minutes_below(s, -5.0, 0.0, NOW - timedelta(hours=1)) == 0
     assert minutes_below(s, -2.22, -2.5, NOW - timedelta(hours=1)) == 40
@@ -125,13 +93,13 @@ def test_custom_bands():
 
 
 def test_estimate_canopy_weights_offsets_and_stale():
-    b = block(
+    b = make_block(
         stations=(StationLink("a", weight=3), StationLink("b", weight=1, offset_c=-1.0), StationLink("c")),
         cold_offset_c=-0.5,
     )
     stations = {
-        "a": series("a", [1.0], upper=2.0, rh=80, wind=0.4),
-        "b": series("b", [3.0], wind=1.2),
+        "a": trailing_series("a", [1.0], upper_delta=2.0, rh=80, wind=0.4),
+        "b": trailing_series("b", [3.0], wind=1.2),
         "c": Series([Reading("c", NOW - timedelta(hours=1), air_temp_c=0.0)]),
     }
     est = estimate_canopy(b, stations, NOW)
@@ -144,11 +112,11 @@ def test_estimate_canopy_weights_offsets_and_stale():
 
 
 def test_evaluate_block_calm_night_starts_equipment():
-    b = block(
+    b = make_block(
         wind_machines=(WindMachine("wm1"),),
         sprinkler_zones=(SprinklerZone("z1", 2, 3),),
     )
-    stations = {"st-a": series("st-a", [1.0, 0.0, -1.2, -1.8], upper=2.5, rh=85, wind=0.3)}
+    stations = {"st-a": trailing_series("st-a", [1.0, 0.0, -1.2, -1.8], upper_delta=2.5, rh=85, wind=0.3)}
     a = evaluate_block(b, StageState("full_bloom"), stations, EvaluationContext(NOW, sunrise=SUNRISE))
     assert a.level is RiskLevel.CRITICAL
     assert a.decisions["wm1"].verdict is Verdict.START
@@ -159,15 +127,15 @@ def test_evaluate_block_calm_night_starts_equipment():
 
 
 def test_evaluate_block_uses_pessimistic_projection():
-    stations = {"st-a": series("st-a", [6.0, 5.5], rh=60)}
+    stations = {"st-a": trailing_series("st-a", [6.0, 5.5], rh=60)}
     proj = Projection("blend", -1.5, 0.6)
-    a = evaluate_block(block(cold_offset_c=-0.5), StageState("full_bloom"), stations, CTX, projection=proj)
+    a = evaluate_block(make_block(cold_offset_c=-0.5), StageState("full_bloom"), stations, CTX, projection=proj)
     assert a.projected_min_c == pytest.approx(proj.pessimistic_c - 0.5)
     assert a.level is RiskLevel.WARNING
 
 
 def test_evaluate_block_without_data_skips_equipment():
-    b = block(wind_machines=(WindMachine("wm1"),))
+    b = make_block(wind_machines=(WindMachine("wm1"),))
     a = evaluate_block(b, StageState("full_bloom"), {}, CTX)
     assert a.canopy.temp_c is None
     assert a.decisions == {}
@@ -176,8 +144,8 @@ def test_evaluate_block_without_data_skips_equipment():
 
 
 def test_evaluate_block_running_equipment_passed_through():
-    b = block(heaters=(HeaterSet("h1", HeaterKind.RETURN_STACK, 40, 1),))
-    stations = {"st-a": series("st-a", [4.0, 4.5])}
+    b = make_block(heaters=(HeaterSet("h1", HeaterKind.RETURN_STACK, 40, 1),))
+    stations = {"st-a": trailing_series("st-a", [4.0, 4.5])}
     ctx = EvaluationContext(NOW, running={"h1": NOW - timedelta(hours=3)})
     a = evaluate_block(b, StageState("full_bloom"), stations, ctx)
     assert a.decisions["h1"].verdict is Verdict.STOP
@@ -185,7 +153,7 @@ def test_evaluate_block_running_equipment_passed_through():
 
 def test_damage_flag_after_long_cold_spell():
     temps = [-3.0] * 7
-    a = evaluate_block(block(), StageState("full_bloom"), {"st-a": series("st-a", temps)}, CTX)
+    a = evaluate_block(make_block(), StageState("full_bloom"), {"st-a": trailing_series("st-a", temps)}, CTX)
     assert a.level is RiskLevel.DAMAGE_LIKELY
     assert a.risk.minutes_below_t10 == 60
 
@@ -193,12 +161,12 @@ def test_damage_flag_after_long_cold_spell():
 def test_context_from_settings_controls_staleness():
     ctx = EvaluationContext.from_settings(Settings(stale_station_minutes=90), NOW)
     old = Series([Reading("st-a", NOW - timedelta(hours=1), air_temp_c=0.0)])
-    assert evaluate_block(block(), StageState("full_bloom"), {"st-a": old}, ctx).canopy.temp_c == 0.0
-    assert evaluate_block(block(), StageState("full_bloom"), {"st-a": old}, CTX).canopy.temp_c is None
+    assert evaluate_block(make_block(), StageState("full_bloom"), {"st-a": old}, ctx).canopy.temp_c == 0.0
+    assert evaluate_block(make_block(), StageState("full_bloom"), {"st-a": old}, CTX).canopy.temp_c is None
 
 
 def test_short_lookback_limits_damage_run():
     temps = [-3.0] * 7
     ctx = EvaluationContext(NOW, damage_lookback=timedelta(minutes=20))
-    a = evaluate_block(block(), StageState("full_bloom"), {"st-a": series("st-a", temps)}, ctx)
+    a = evaluate_block(make_block(), StageState("full_bloom"), {"st-a": trailing_series("st-a", temps)}, ctx)
     assert a.risk.minutes_below_t10 == 20

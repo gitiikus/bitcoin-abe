@@ -10,6 +10,8 @@ requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.12,<2.13",
     "pydantic-settings>=2.12,<2.13",
+    "sqlalchemy>=2.0.40,<2.1",
+    "alembic>=1.18,<1.19",
 ]
 
 [project.optional-dependencies]
