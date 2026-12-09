@@ -80,3 +80,11 @@ def farm_with_contacts(db, *contacts: dict, timezone: str = "UTC") -> int:
         s.flush()
         s.add_all(ContactRow(farm_id=farm.id, **c) for c in contacts)
         return farm.id
+
+
+MORNING_8 = datetime(2025, 4, 12, 8, 0, tzinfo=UTC)
+
+
+def tower_reading(minutes: float, temp: float | None, station: str = "nw-tower", start: datetime = MORNING_8, **kw):
+    """A reading for the fixture farm's tower station, minutes after start."""
+    return Reading(station, start + timedelta(minutes=minutes), air_temp_c=temp, **kw)

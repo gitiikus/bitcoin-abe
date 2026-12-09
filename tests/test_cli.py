@@ -11,8 +11,8 @@ FIX = Path(__file__).parent / "fixtures"
 
 
 def test_db_status(cli):
-    assert "head 0012" in cli("db", "status").output
-    assert "database at 0012" in cli("db", "upgrade").output
+    assert "head 0013" in cli("db", "status").output
+    assert "database at 0013" in cli("db", "upgrade").output
 
 
 def test_farm_sync_and_list(cli):
@@ -125,3 +125,10 @@ def test_cli_respects_last_owner(cli):
     cli("user", "grant", "ben@example.org", "1", "owner")
     assert "removed" in cli("user", "revoke", "ana@example.org", "1").output
     assert cli("user", "revoke", "ana@example.org", "1", ok=False).exit_code != 0
+
+
+def test_calibrate_command(cli):
+    out = cli("calibrate", "--note", "shield", "1", "nw-tower", "air_temp_c", "--", "-0.3").output
+    assert "offset -0.3 from now on" in out
+    assert cli("calibrate", "1", "nw-tower", "battery_v", "0.1", ok=False).exit_code != 0
+    assert cli("calibrate", "1", "ghost", "air_temp_c", "0.1", ok=False).exit_code != 0

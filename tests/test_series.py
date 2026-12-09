@@ -1,15 +1,13 @@
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
+from functools import partial
 
 import pytest
 
-from budline.stations import Reading
 from budline.stations.series import Series
+from tests.factories import MORNING_8, tower_reading
 
-T0 = datetime(2025, 4, 12, 8, 0, tzinfo=UTC)
-
-
-def rd(minutes, temp=None, station="s", **kw):
-    return Reading(station, T0 + timedelta(minutes=minutes), air_temp_c=temp, **kw)
+T0 = MORNING_8
+rd = partial(tower_reading, station="s")
 
 
 @pytest.fixture

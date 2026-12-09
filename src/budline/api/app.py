@@ -57,6 +57,7 @@ def create_app(
 
     app.include_router(farms.router)
     app.include_router(readings.router)
+    app.include_router(readings.calibration_router)
     app.include_router(alerts.router)
     app.include_router(operations.router)
     app.include_router(hooks.router)

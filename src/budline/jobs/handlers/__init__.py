@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from sqlalchemy import select
+
 from budline.alerts.channels import Transport
 from budline.alerts.sender import SendPolicy
+from budline.db.models import FarmRow
 from budline.jobs.handlers.alerting import (
     make_sender,
     run_equipment_check,
@@ -31,6 +34,7 @@ from budline.jobs.handlers.ingest import run_ingest_file
 from budline.jobs.handlers.rollup import run_rollup_days
 from budline.jobs.queue import purge_finished
 from budline.jobs.worker import JobContext, Registry
+from budline.retention import thin_farm
 
 
 def build_registry(transports: dict[str, Transport] | None = None, send_policy: SendPolicy | None = None) -> Registry:
@@ -50,8 +54,17 @@ def build_registry(transports: dict[str, Transport] | None = None, send_policy: 
 
 
 def run_purge_jobs(ctx: JobContext) -> dict:
-    keep = timedelta(days=int(ctx.payload.get("keep_days", 14)))
-    return {"purged": purge_finished(ctx.session, ctx.now - keep)}
+    """Daily housekeeping: finished jobs past their keep date, and raw readings thinned past theirs."""
+    r = ctx.settings.retention
+    keep = timedelta(days=int(ctx.payload.get("keep_days", r.jobs_days)))
+    purged = purge_finished(ctx.session, ctx.now - keep)
+    thinned = {}
+    for farm_id in ctx.session.scalars(select(FarmRow.id)):
+        for t in thin_farm(ctx.session, farm_id, ctx.now, r.raw_days, r.bucket_minutes):
+            if t.removed:
+                thinned[t.station] = t.removed
+        ctx.heartbeat()
+    return {"purged": purged, "thinned": thinned}
 
 
 __all__ = [

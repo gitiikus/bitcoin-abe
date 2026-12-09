@@ -186,7 +186,7 @@ def test_cold_hours_weighted_differently_from_mean():
     for day in (10, 11, 12):
         n = night(day)
         ref = series("ref", n.sunset, 40, cooling)
-        probe = series("p", n.sunset, 40, lambda i: cooling(i) - (1.2 if cooling(i) < 2.0 else 0.2))
+        probe = series("p", n.sunset, 40, lambda i: cooling(i) - (1.2 if cooling(i) < 3.0 else 0.2))
         grouped.update(radiative(pair_up(ref, probe), [n]))
     s = suggest("p", "ref", grouped)
     assert s.cold_hours_mean_c == pytest.approx(-1.2)

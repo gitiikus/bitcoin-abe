@@ -85,3 +85,16 @@ class ForecastSnapshotRow(Base):
     fetched_at: Mapped[datetime]
     source: Mapped[str] = mapped_column(String(300))
     points: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+
+
+class CalibrationRow(Base):
+    __tablename__ = "calibrations"
+    __table_args__ = (Index("ix_calibrations_station_field", "station_id", "field", "effective_from"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id", ondelete="CASCADE"))
+    field: Mapped[str] = mapped_column(String(32))
+    offset: Mapped[float] = mapped_column(Float)
+    effective_from: Mapped[datetime]
+    note: Mapped[str | None] = mapped_column(String(200))
+    set_by: Mapped[str] = mapped_column(String(160))

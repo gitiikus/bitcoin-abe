@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -18,6 +20,27 @@ def farm_for(session: Session, principal: Principal, farm_id: int, action: Actio
     return farm
 
 
+def require_block(session: Session, principal: Principal, farm_id: int, block: str, action: Action) -> None:
+    """Blocks the caller cannot see look missing; ones they can see but not act on are forbidden."""
+    farm_for(session, principal, farm_id)
+    if not principal.can(Action.VIEW, farm_id, block):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "block not found")
+    principal.require(action, farm_id, block)
+
+
 def block_of_subject(subject: str) -> str | None:
     kind, _, rest = subject.partition(":")
     return rest if kind == "block" else None
+
+
+def time_window(
+    now: datetime, start: datetime | None, end: datetime | None, default: timedelta, longest: timedelta
+) -> tuple[datetime, datetime]:
+    """Resolve optional from/to query values into a checked window ending at now by default."""
+    end = end or now
+    start = start or end - default
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "times need a timezone offset")
+    if end <= start or end - start > longest:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"window must be positive and at most {longest}")
+    return start, end

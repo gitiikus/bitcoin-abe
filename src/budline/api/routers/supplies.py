@@ -18,11 +18,7 @@ router = APIRouter(prefix="/farms/{farm_id}/supplies", tags=["supplies"])
 @router.get("", response_model=list[LevelOut])
 def list_levels(farm_id: int, session: SessionDep, principal: PrincipalDep, now: NowDep):
     farm_for(session, principal, farm_id)
-    return [
-        LevelOut(code=lv.code, kind=lv.kind, unit=lv.unit, capacity=lv.capacity, on_hand=round(lv.on_hand, 1),
-                 pct=round(lv.pct, 1), low=lv.low, counted_at=lv.counted_at)
-        for lv in inventory.levels(session, farm_id, now)
-    ]
+    return [LevelOut.model_validate(lv) for lv in inventory.levels(session, farm_id, now)]
 
 
 @router.post("/{code}/events", status_code=status.HTTP_201_CREATED)

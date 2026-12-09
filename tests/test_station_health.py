@@ -1,18 +1,17 @@
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from budline.config import Settings
 from budline.db import readings as repo
 from budline.ingest import ingest_readings
-from budline.stations import Reading
 from budline.stations.health import HealthPolicy, HealthStatus, station_health
 from budline.stations.qc import QcConfig
+from tests.factories import MORNING_8, tower_reading
 
-T0 = datetime(2025, 4, 12, 8, 0, tzinfo=UTC)
+T0 = MORNING_8
+rd = tower_reading
 NOW = T0 + timedelta(hours=1)
 
 
-def rd(minutes, temp, station="nw-tower", **kw):
-    return Reading(station, T0 + timedelta(minutes=minutes), air_temp_c=temp, **kw)
 
 
 def test_station_health(farm_db):

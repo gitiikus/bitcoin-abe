@@ -28,4 +28,4 @@ def suggest_offset(
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc.args[0])) from None
     if s is None:
         return None
-    return SuggestionOut(**{k: getattr(s, k) for k in SuggestionOut.model_fields})
+    return SuggestionOut.model_validate(s, from_attributes=True)

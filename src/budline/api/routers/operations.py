@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from budline import commands
 from budline import operations as ops
 from budline.api.deps import NowDep, PrincipalDep, SessionDep
-from budline.api.routers.common import farm_for
+from budline.api.routers.common import require_block
 from budline.api.schemas import CommandIn, CommandOut, RunOut, ServiceIn, StageIn, StageOut, StopIn
 from budline.auth import Action
 from budline.db.models import EquipmentRunRow
@@ -20,16 +20,9 @@ def _run_out(code: str, run: EquipmentRunRow) -> RunOut:
                                   "equipment": code})
 
 
-def _guard(session, principal, farm_id: int, block: str, action: Action) -> None:
-    farm_for(session, principal, farm_id)
-    if not principal.can(Action.VIEW, farm_id, block):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "block not found")
-    principal.require(action, farm_id, block)
-
-
 @router.post("/equipment/{code}/start", response_model=RunOut, status_code=status.HTTP_201_CREATED)
 def start(farm_id: int, block: str, code: str, session: SessionDep, principal: PrincipalDep, now: NowDep):
-    _guard(session, principal, farm_id, block, Action.RUN_EQUIPMENT)
+    require_block(session, principal, farm_id, block, Action.RUN_EQUIPMENT)
     run = ops.start_run(session, ops.EquipmentRef(farm_id, block, code), now, principal.label)
     return _run_out(code, run)
 
@@ -38,7 +31,7 @@ def start(farm_id: int, block: str, code: str, session: SessionDep, principal: P
 def stop(
     farm_id: int, block: str, code: str, body: StopIn, session: SessionDep, principal: PrincipalDep, now: NowDep
 ):
-    _guard(session, principal, farm_id, block, Action.RUN_EQUIPMENT)
+    require_block(session, principal, farm_id, block, Action.RUN_EQUIPMENT)
     run = ops.stop_run(session, ops.EquipmentRef(farm_id, block, code), now, principal.label, body.reason)
     return _run_out(code, run)
 
@@ -47,7 +40,7 @@ def stop(
 def service(
     farm_id: int, block: str, code: str, body: ServiceIn, session: SessionDep, principal: PrincipalDep, now: NowDep
 ):
-    _guard(session, principal, farm_id, block, Action.EDIT_EQUIPMENT)
+    require_block(session, principal, farm_id, block, Action.EDIT_EQUIPMENT)
     ops.set_out_of_service(session, ops.EquipmentRef(farm_id, block, code), body.out_of_service, now, principal.label)
 
 
@@ -60,14 +53,14 @@ def runs(
     now: NowDep,
     since: datetime | None = Query(None),
 ):
-    _guard(session, principal, farm_id, block, Action.VIEW)
+    require_block(session, principal, farm_id, block, Action.VIEW)
     start_at = since or now - timedelta(days=2)
     return [_run_out(code, run) for code, run in ops.runs_for_block(session, farm_id, block, start_at)]
 
 
 @router.post("/stages", response_model=StageOut, status_code=status.HTTP_201_CREATED)
 def add_stage(farm_id: int, block: str, body: StageIn, session: SessionDep, principal: PrincipalDep, now: NowDep):
-    _guard(session, principal, farm_id, block, Action.RECORD_STAGE)
+    require_block(session, principal, farm_id, block, Action.RECORD_STAGE)
     observed = body.observed_at or now
     if observed > now + timedelta(minutes=5):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "observation is in the future")
@@ -83,7 +76,7 @@ def add_stage(farm_id: int, block: str, body: StageIn, session: SessionDep, prin
 
 @router.get("/stages", response_model=list[StageOut])
 def stages(farm_id: int, block: str, session: SessionDep, principal: PrincipalDep):
-    _guard(session, principal, farm_id, block, Action.VIEW)
+    require_block(session, principal, farm_id, block, Action.VIEW)
     return ops.stage_history(session, farm_id, block)
 
 
@@ -95,6 +88,6 @@ def stages(farm_id: int, block: str, session: SessionDep, principal: PrincipalDe
 def command(
     farm_id: int, block: str, code: str, body: CommandIn, session: SessionDep, principal: PrincipalDep, now: NowDep
 ):
-    _guard(session, principal, farm_id, block, Action.RUN_EQUIPMENT)
+    require_block(session, principal, farm_id, block, Action.RUN_EQUIPMENT)
     ref = ops.EquipmentRef(farm_id, block, code)
     return commands.request(session, ref, commands.Action(body.action), principal.label, now, reason=body.reason)

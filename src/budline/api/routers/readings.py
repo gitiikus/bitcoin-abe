@@ -3,12 +3,15 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
+from sqlalchemy import select
 
+from budline import calibration
 from budline.api.deps import NowDep, PrincipalDep, SessionDep
-from budline.api.routers.common import farm_for
-from budline.api.schemas import IngestOut, ReadingBatch, ReadingOut
+from budline.api.routers.common import farm_for, time_window
+from budline.api.schemas import CalibrationIn, CalibrationOut, IngestOut, ReadingBatch, ReadingOut
 from budline.auth import Action
 from budline.db import readings as repo
+from budline.db.models import CalibrationRow
 from budline.ingest import ingest_readings
 from budline.stations.qc import QcConfig
 from budline.stations.readings import Reading
@@ -54,10 +57,36 @@ def get_readings(
     station = repo.station_by_code(session, farm_id, code)
     if station is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "station not found")
-    end = until or now
-    start = since or end - timedelta(hours=12)
-    if start.tzinfo is None or end.tzinfo is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "since/until need a timezone offset")
-    if end - start > MAX_WINDOW:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "window longer than 7 days")
+    start, end = time_window(now, since, until, timedelta(hours=12), MAX_WINDOW)
     return [ReadingOut.model_validate(r) for r in repo.readings_between(session, station, start, end)]
+
+
+calibration_router = APIRouter(prefix="/farms/{farm_id}/stations/{code}/calibration", tags=["readings"])
+
+
+@calibration_router.get("", response_model=list[CalibrationOut])
+def list_calibration(farm_id: int, code: str, session: SessionDep, principal: PrincipalDep):
+    farm_for(session, principal, farm_id)
+    station = repo.station_by_code(session, farm_id, code)
+    if station is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "station not found")
+    return session.scalars(
+        select(CalibrationRow)
+        .where(CalibrationRow.station_id == station.id)
+        .order_by(CalibrationRow.field, CalibrationRow.effective_from)
+    ).all()
+
+
+@calibration_router.post("", response_model=CalibrationOut, status_code=status.HTTP_201_CREATED)
+def add_calibration(
+    farm_id: int, code: str, body: CalibrationIn, session: SessionDep, principal: PrincipalDep, now: NowDep
+):
+    farm_for(session, principal, farm_id, Action.EDIT_EQUIPMENT)
+    station = repo.station_by_code(session, farm_id, code)
+    if station is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "station not found")
+    try:
+        return calibration.set_offset(session, station, body.field, body.offset, body.effective_from or now,
+                                      principal.label, body.note)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None

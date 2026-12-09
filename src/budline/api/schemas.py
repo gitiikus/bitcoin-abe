@@ -300,6 +300,8 @@ class CommandOut(BaseModel):
 
 
 class LevelOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     code: str
     kind: str
     unit: str
@@ -308,6 +310,11 @@ class LevelOut(BaseModel):
     pct: float
     low: bool
     counted_at: datetime | None
+
+    @field_validator("on_hand", "pct")
+    @classmethod
+    def _tenths(cls, v: float) -> float:
+        return round(v, 1)
 
 
 class EventIn(BaseModel):
@@ -327,3 +334,22 @@ class SuggestionOut(BaseModel):
     sd_c: float
     suggested_c: float
     confident: bool
+
+
+class CalibrationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    field: str
+    offset: float
+    effective_from: AwareDatetime | None = None
+    note: str | None = Field(None, max_length=200)
+
+
+class CalibrationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    field: str
+    offset: float
+    effective_from: datetime
+    note: str | None
+    set_by: str

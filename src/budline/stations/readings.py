@@ -16,6 +16,7 @@ class ReadingFlag(StrEnum):
     PARTIAL = "partial"
     MANUAL = "manual"
     BACKFILL = "backfill"
+    CALIBRATED = "calibrated"
 
 
 @dataclass(frozen=True, slots=True)

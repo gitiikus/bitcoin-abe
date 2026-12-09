@@ -4,11 +4,11 @@ from datetime import datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import PlainTextResponse
 
 from budline.api.deps import NowDep, PrincipalDep, SessionDep
-from budline.api.routers.common import farm_for
+from budline.api.routers.common import farm_for, time_window
 from budline.auth import Action
 from budline.reports import Prices, equipment_use, events_csv, farm_events, usage_csv
 
@@ -18,13 +18,7 @@ MAX_SPAN = timedelta(days=200)
 
 
 def _window(now: datetime, start: datetime | None, end: datetime | None) -> tuple[datetime, datetime]:
-    end = end or now
-    start = start or end - timedelta(days=30)
-    if start.tzinfo is None or end.tzinfo is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "from/to need a timezone offset")
-    if end <= start or end - start > MAX_SPAN:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "window must be positive and under 200 days")
-    return start, end
+    return time_window(now, start, end, timedelta(days=30), MAX_SPAN)
 
 
 @router.get("/frost-events")

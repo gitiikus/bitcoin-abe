@@ -328,6 +328,28 @@ def offset(
     typer.echo(describe(found))
 
 
+@app.command("calibrate")
+def calibrate(
+    farm: str,
+    station: str,
+    field: str,
+    offset: float,
+    note: Annotated[str | None, typer.Option()] = None,
+) -> None:
+    """Record a sensor offset for a station from now on, e.g. after a shield or sensor swap."""
+    from budline import calibration
+
+    with state.db.transaction() as s:
+        st = repo.station_by_code(s, _farm(s, farm).id, station)
+        if st is None:
+            raise typer.BadParameter(f"no station {station!r}")
+        try:
+            calibration.set_offset(s, st, field, offset, now(), "cli", note)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from None
+    typer.echo(f"{station} {field} offset {offset:+g} from now on")
+
+
 @app.command("jobs")
 def jobs_status() -> None:
     """Queue counts by status, oldest waiting job first."""

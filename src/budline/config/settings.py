@@ -31,6 +31,12 @@ class QcSettings(BaseModel):
     overrides: dict[str, dict[str, float]] = {}
 
 
+class RetentionSettings(BaseModel):
+    raw_days: int = Field(90, ge=7)
+    bucket_minutes: int = Field(30, ge=5, le=240)
+    jobs_days: int = Field(14, ge=1)
+
+
 class PriceSettings(BaseModel):
     diesel_per_l: float = Field(0.0, ge=0)
     propane_per_kg: float = Field(0.0, ge=0)
@@ -76,6 +82,7 @@ class Settings(BaseSettings):
     worker: WorkerSettings = WorkerSettings()
     qc: QcSettings = QcSettings()
     prices: PriceSettings = PriceSettings()
+    retention: RetentionSettings = RetentionSettings()
     alerts: AlertSettings = AlertSettings()
 
     @field_validator("timezone")

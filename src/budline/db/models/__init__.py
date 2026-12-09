@@ -16,6 +16,7 @@ from budline.db.models.inventory import SupplyEventRow, SupplyRow
 from budline.db.models.jobs import JobRow, ScheduleStateRow
 from budline.db.models.observations import (
     AssessmentRow,
+    CalibrationRow,
     ForecastSnapshotRow,
     QcIssueRow,
     ReadingRow,
@@ -31,6 +32,7 @@ __all__ = [
     "Base",
     "BlockRow",
     "BlockStationRow",
+    "CalibrationRow",
     "CommandRow",
     "ContactRow",
     "DeliveryRow",
