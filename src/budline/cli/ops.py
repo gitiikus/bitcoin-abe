@@ -139,3 +139,24 @@ def phenology(farm: str, block: str) -> None:
         off = "" if m.stages_off is None else f" ({m.stages_off:+d})"
         typer.echo(f"{m.observed_on}  scouted {m.scouted:18} model {model}{off}")
     typer.echo(result.verdict)
+
+
+@app.command("plan")
+def plan(farm: str) -> None:
+    """What tonight looks like: blocks at risk, when to be ready, and whether fuel and water hold out."""
+    from budline.planning import plan_night
+
+    with state.db.transaction() as s:
+        p = plan_night(s, farm_by_name(s, farm).id, now())
+    typer.echo(f"{p.farm}, night of {p.night.evening}")
+    for b in p.blocks:
+        if not b.at_risk:
+            low = "no projection" if b.projected_low_c is None else f"low {b.projected_low_c:.1f}C"
+            typer.echo(f"  {b.block:10} ok ({low}, T10 {b.t10_c:.1f}C)")
+            continue
+        when = b.start_by.astimezone(ZoneInfo("UTC")).strftime("%H:%MZ") if b.start_by else "?"
+        typer.echo(f"  {b.block:10} AT RISK low {b.projected_low_c:.1f}C vs T10 {b.t10_c:.1f}C, ready by {when}, "
+                   f"{b.hours:g} h: {', '.join(b.equipment) or 'no equipment'}")
+    for sc in p.supplies:
+        flag = f" SHORT by {sc.short_by:.0f}" if sc.short_by else ""
+        typer.echo(f"  {sc.supply}: need {sc.needed:.0f} {sc.unit}, have {sc.on_hand:.0f}{flag}")

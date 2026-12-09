@@ -8,10 +8,7 @@ from sqlalchemy.orm import Session
 
 from budline.db.models import BlockRow, EquipmentRow, EquipmentRunRow
 from budline.equipment import codec
-from budline.equipment.base import PowerSource
-from budline.equipment.heater import HeaterSet
-from budline.equipment.sprinkler import SprinklerZone
-from budline.equipment.wind_machine import WindMachine
+from budline.equipment.rates import rates_of
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,17 +66,11 @@ def clipped_hours(started: datetime, stopped: datetime | None, start: datetime, 
 
 
 def _apply(u: Usage, item, hours: float) -> None:
-    if isinstance(item, WindMachine):
-        if item.power is PowerSource.ELECTRIC:
-            u.kwh += hours * item.electric_kw
-        else:
-            u.fuel += hours * item.fuel_l_per_h
-            u.fuel_unit = "L"
-    elif isinstance(item, SprinklerZone):
-        u.water_m3 += hours * item.flow_m3_h
-    elif isinstance(item, HeaterSet):
-        u.fuel += hours * item.fuel_per_h
-        u.fuel_unit = item.fuel_unit
+    r = rates_of(item)
+    u.fuel += hours * r.fuel_per_h
+    u.kwh += hours * r.kwh_per_h
+    u.water_m3 += hours * r.water_m3_per_h
+    u.fuel_unit = r.fuel_unit or u.fuel_unit
 
 
 def equipment_use(session: Session, farm_id: int, start: datetime, end: datetime, now: datetime) -> list[Usage]:

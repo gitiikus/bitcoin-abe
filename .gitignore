@@ -10,3 +10,4 @@ dist/
 *.sqlite3
 .env
 github_token.txt
+.claude/

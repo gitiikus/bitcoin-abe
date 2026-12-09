@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy import select
 
 from budline.db.models import FarmRow, ForecastSnapshotRow
-from budline.evaluation import external_projection
 from budline.forecast import (
     ForecastError,
     HourlyPoint,
@@ -19,6 +18,7 @@ from budline.forecast import (
 from budline.forecast.external import expand_valid_times, fetch_json, parse_duration
 from budline.jobs import Worker, enqueue
 from budline.jobs.handlers import FETCH_FORECAST, build_registry
+from budline.snapshot import external_projection
 from budline.solar import Night
 
 FIX = Path(__file__).parent / "fixtures" / "forecasts" / "nws_gridpoint_otx.json"
