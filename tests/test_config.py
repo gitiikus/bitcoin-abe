@@ -1,0 +1,143 @@
+import math
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from budline.config import FarmFileError, load_farm, load_settings, parse_farm
+from budline.config.settings import Settings
+from budline.equipment.base import PowerSource
+
+FIX = Path(__file__).parent / "fixtures" / "farms"
+
+
+def base_farm(**extra):
+    data = {"farm": {"name": "T", "lat": 46.0, "lon": -120.0}}
+    data.update(extra)
+    return data
+
+
+def test_settings_defaults(monkeypatch):
+    monkeypatch.delenv("BUDLINE_ENVIRONMENT", raising=False)
+    s = Settings()
+    assert s.environment == "dev"
+    assert s.database.url.startswith("sqlite")
+    assert s.worker.max_attempts == 5
+
+
+def test_settings_env_nested(monkeypatch):
+    monkeypatch.setenv("BUDLINE_WORKER__MAX_ATTEMPTS", "9")
+    monkeypatch.setenv("BUDLINE_TIMEZONE", "America/Los_Angeles")
+    s = Settings()
+    assert s.worker.max_attempts == 9
+    assert s.timezone == "America/Los_Angeles"
+
+
+def test_settings_reject_bad_values():
+    with pytest.raises(ValidationError):
+        Settings(timezone="Mars/Olympus")
+    with pytest.raises(ValidationError):
+        Settings(alerts={"quiet_hours": (22, 30)})
+
+
+def test_load_settings_layers(tmp_path, monkeypatch):
+    cfg = tmp_path / "budline.toml"
+    cfg.write_text(
+        '[budline]\nenvironment = "test"\ntimezone = "Europe/Berlin"\n'
+        '[budline.database]\nurl = "sqlite:///file.db"\necho = true\n'
+    )
+    monkeypatch.setenv("BUDLINE_DATABASE__ECHO", "false")
+    s = load_settings(cfg, display_units="F")
+    assert s.environment == "test"
+    assert s.timezone == "Europe/Berlin"
+    assert s.database.url == "sqlite:///file.db"
+    assert s.database.echo is False
+    assert s.display_units == "F"
+
+
+def test_production_checks():
+    assert Settings(environment="dev").check_production() == []
+    probs = Settings(environment="prod").check_production()
+    assert any("secret_key" in p for p in probs)
+    ok = Settings(environment="prod", secret_key="x" * 32, database={"url": "postgresql://x/y"})
+    assert ok.check_production() == []
+
+
+def test_load_farm_fixture():
+    farm = load_farm(FIX / "hillside.toml")
+    assert farm.name == "Hillside Orchards"
+    assert str(farm.tz) == "America/Los_Angeles"
+    b7 = farm.blocks["b7"]
+    assert b7.cold_offset_c == -0.6
+    assert b7.lat == 47.42
+    assert b7.wind_machines[0].power is PowerSource.ELECTRIC
+    assert b7.sprinkler_zones[0].flow_m3_h == pytest.approx(64)
+    assert "low-spot" in b7.tags
+    c2 = farm.blocks["c2"]
+    assert c2.lat == 47.44
+    assert c2.stations[0].weight == 2
+    assert c2.heaters[0].burn_limit.total_seconds() == 8 * 3600
+    assert farm.water["upper-pond"].stored_m3 == 4800
+    assert farm.zone_sources == {"z7a": "upper-pond"}
+    assert [b.block_id for b in farm.blocks_for_station("nw-tower")] == ["b7", "c2"]
+
+
+def test_unlimited_water_when_storage_missing():
+    farm = parse_farm(base_farm(water_sources=[{"id": "well", "pump_m3_h": 50}]))
+    assert math.isinf(farm.water["well"].stored_m3)
+
+
+@pytest.mark.parametrize(
+    ("data", "fragment"),
+    [
+        (base_farm(blocks=[{"id": "a", "name": "A", "crop": "apple", "area_ha": 0}]), "blocks[0].area_ha"),
+        (base_farm(blocks=[{"id": "a", "name": "A", "crop": "apple", "area_ha": 1, "colour": "red"}]),
+         "blocks[0].colour"),
+        (base_farm(stations=[{"id": "s"}, {"id": "s"}]), "duplicate station id"),
+        (base_farm(blocks=[{"id": "a", "name": "A", "crop": "apple", "area_ha": 1, "stations": [{"id": "x"}]}]),
+         "unknown station"),
+        (base_farm(blocks=[{"id": "a", "name": "A", "crop": "kiwi", "area_ha": 1}]), "blocks[0].crop"),
+        ({"farm": {"name": "T", "lat": 46, "lon": -120, "timezone": "Nowhere/Land"}}, "farm.timezone"),
+        ({"farm": {"name": "T", "lat": 146, "lon": -120}}, "farm.lat"),
+    ],
+)
+def test_farm_errors_point_at_the_problem(data, fragment):
+    with pytest.raises(FarmFileError) as exc:
+        parse_farm(data)
+    assert any(fragment in p for p in exc.value.problems), exc.value.problems
+
+
+def test_duplicate_equipment_across_blocks():
+    blocks = [
+        {"id": "a", "name": "A", "crop": "apple", "area_ha": 1, "wind_machines": [{"id": "wm"}]},
+        {"id": "b", "name": "B", "crop": "pear", "area_ha": 1, "heaters": [
+            {"id": "wm", "kind": "propane", "count": 10, "area_ha": 1}]},
+    ]
+    with pytest.raises(FarmFileError, match="duplicate equipment"):
+        parse_farm(base_farm(blocks=blocks))
+
+
+def test_zone_with_unknown_source():
+    blocks = [{"id": "a", "name": "A", "crop": "apple", "area_ha": 1,
+               "sprinkler_zones": [{"id": "z", "area_ha": 1, "rate_mm_h": 3, "source": "lake"}]}]
+    with pytest.raises(FarmFileError, match="unknown water source"):
+        parse_farm(base_farm(blocks=blocks))
+
+
+def test_broken_toml(tmp_path):
+    p = tmp_path / "bad.toml"
+    p.write_text("[farm\nname=")
+    with pytest.raises(FarmFileError, match="bad.toml"):
+        load_farm(p)
+
+
+def test_station_entries_build_importers():
+    from budline.stations.importers import Toa5Importer, WeatherLinkImporter
+
+    farm = load_farm(FIX / "hillside.toml")
+    toa = farm.stations["nw-tower"].importer(farm.tz)
+    assert isinstance(toa, Toa5Importer)
+    assert toa.columns["AirTC_10m_Avg"] == "upper_temp_c"
+    assert isinstance(farm.stations["hilltop"].importer(farm.tz), WeatherLinkImporter)
+    pushed = parse_farm(base_farm(stations=[{"id": "p"}]))
+    assert pushed.stations["p"].importer(pushed.tz) is None

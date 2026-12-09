@@ -7,7 +7,10 @@ name = "budline"
 version = "0.1.0"
 description = "Frost protection decisions for orchard blocks"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pydantic>=2.12,<2.13",
+    "pydantic-settings>=2.12,<2.13",
+]
 
 [project.optional-dependencies]
 dev = [

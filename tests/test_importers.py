@@ -25,6 +25,16 @@ FIX = Path(__file__).parent / "fixtures" / "loggers"
 PACIFIC = ZoneInfo("America/Los_Angeles")
 
 
+def toa5(rows, unit="Deg C"):
+    head = (
+        '"TOA5","S","CR300","1","x","p","1","T"\n'
+        '"TIMESTAMP","RECORD","AirTC_Avg"\n'
+        f'"TS","RN","{unit}"\n'
+        '"","","Avg"\n'
+    )
+    return head + "".join(r + "\n" for r in rows)
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [("1.5", 1.5), (' "2" ', 2.0), ("NAN", None), ("---", None), ("", None), (None, None), ("abc", None)],
@@ -59,7 +69,7 @@ def test_binding_rejects_unknown_field():
 
 
 def test_toa5_parses_tower_file():
-    imp = Toa5Importer(PACIFIC).with_upper_sensor("AirTC_10m_Avg")
+    imp = Toa5Importer(PACIFIC, upper_column="AirTC_10m_Avg")
     res = imp.parse(read_text(FIX / "orchard_tower_toa5.dat"), "nw-tower")
     assert res.ok, res.errors
     assert res.meta["station_name"] == "NW_Tower"
@@ -81,26 +91,12 @@ def test_toa5_without_upper_binding_ignores_column():
 
 
 def test_toa5_fahrenheit_units_converted():
-    text = (
-        '"TOA5","S","CR300","1","x","p","1","T"\n'
-        '"TIMESTAMP","RECORD","AirTC_Avg"\n'
-        '"TS","RN","Deg F"\n'
-        '"","","Avg"\n'
-        '"2025-04-12 01:00:00",1,32.0\n'
-    )
-    res = Toa5Importer(PACIFIC).parse(text, "s")
+    res = Toa5Importer(PACIFIC).parse(toa5(['"2025-04-12 01:00:00",1,32.0'], unit="Deg F"), "s")
     assert res.readings[0].air_temp_c == pytest.approx(0.0)
 
 
 def test_toa5_bad_unit_reported():
-    text = (
-        '"TOA5","S","CR300","1","x","p","1","T"\n'
-        '"TIMESTAMP","RECORD","AirTC_Avg"\n'
-        '"TS","RN","Deg R"\n'
-        '"","","Avg"\n'
-        '"2025-04-12 01:00:00",1,32.0\n'
-    )
-    res = Toa5Importer(PACIFIC).parse(text, "s")
+    res = Toa5Importer(PACIFIC).parse(toa5(['"2025-04-12 01:00:00",1,32.0'], unit="Deg R"), "s")
     assert not res.ok
     assert res.errors[0].line == 3
 
@@ -113,18 +109,14 @@ def test_toa5_rejects_other_formats():
 
 
 def test_toa5_row_problems_are_collected():
-    text = (
-        '"TOA5","S","CR300","1","x","p","1","T"\n'
-        '"TIMESTAMP","RECORD","AirTC_Avg"\n'
-        '"TS","RN","Deg C"\n'
-        '"","","Avg"\n'
-        '"2025-04-12 01:00:00",5,1.0\n'
-        '"garbage",6,1.0\n'
-        '"2025-04-12 01:10:00",7\n'
-        "\n"
-        '"2025-04-12 01:15:00",1,1.1\n'
-    )
-    res = Toa5Importer(PACIFIC).parse(text, "s")
+    rows = [
+        '"2025-04-12 01:00:00",5,1.0',
+        '"garbage",6,1.0',
+        '"2025-04-12 01:10:00",7',
+        "",
+        '"2025-04-12 01:15:00",1,1.1',
+    ]
+    res = Toa5Importer(PACIFIC).parse(toa5(rows), "s")
     assert [e.line for e in res.errors] == [6, 7]
     assert res.skipped == 1
     assert len(res.readings) == 2
@@ -132,17 +124,8 @@ def test_toa5_row_problems_are_collected():
 
 
 def test_toa5_fall_back_hour_uses_second_fold():
-    text = (
-        '"TOA5","S","CR300","1","x","p","1","T"\n'
-        '"TIMESTAMP","RECORD","AirTC_Avg"\n'
-        '"TS","RN","Deg C"\n'
-        '"","","Avg"\n'
-        '"2025-11-02 01:30:00",1,4.0\n'
-        '"2025-11-02 01:45:00",2,4.0\n'
-        '"2025-11-02 01:00:00",3,4.0\n'
-        '"2025-11-02 01:15:00",4,4.0\n'
-    )
-    res = Toa5Importer(PACIFIC).parse(text, "s")
+    stamps = ["01:30", "01:45", "01:00", "01:15"]
+    res = Toa5Importer(PACIFIC).parse(toa5([f'"2025-11-02 {t}:00",{i},4.0' for i, t in enumerate(stamps)]), "s")
     utc = [r.observed_utc for r in res.readings]
     assert utc == sorted(utc)
 

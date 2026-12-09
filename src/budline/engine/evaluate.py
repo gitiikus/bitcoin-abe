@@ -13,7 +13,20 @@ from budline.inversion import profile_from_reading
 from budline.phenology import DEFAULT_TABLES, StageThreshold, TableRegistry
 from budline.stations.series import Series
 
-STALE_AFTER = timedelta(minutes=20)
+
+@dataclass(frozen=True)
+class EvaluationContext:
+    now: datetime
+    sunrise: datetime | None = None
+    running: Mapping[str, datetime] = field(default_factory=dict)
+    registry: TableRegistry = DEFAULT_TABLES
+    bands: RiskBands = field(default_factory=RiskBands)
+    stale_after: timedelta = timedelta(minutes=20)
+    damage_lookback: timedelta = timedelta(hours=6)
+
+    @classmethod
+    def from_settings(cls, settings, now: datetime, **kw) -> EvaluationContext:
+        return cls(now=now, stale_after=timedelta(minutes=settings.stale_station_minutes), **kw)
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +65,12 @@ class Assessment:
         return self.with_verdict(Verdict.STOP)
 
 
-def estimate_canopy(block: Block, stations: Mapping[str, Series], now: datetime) -> CanopyEstimate:
+def estimate_canopy(
+    block: Block,
+    stations: Mapping[str, Series],
+    now: datetime,
+    stale_after: timedelta = timedelta(minutes=20),
+) -> CanopyEstimate:
     temps: list[tuple[float, float]] = []
     dews: list[tuple[float, float]] = []
     inversions: list[float] = []
@@ -62,7 +80,7 @@ def estimate_canopy(block: Block, stations: Mapping[str, Series], now: datetime)
     for link in block.stations:
         series = stations.get(link.station_id)
         latest = series.latest("air_temp_c") if series else None
-        if latest is None or now - latest.observed_at > STALE_AFTER:
+        if latest is None or now - latest.observed_at > stale_after:
             stale.append(link.station_id)
             continue
         used.append(link.station_id)
@@ -95,53 +113,58 @@ def estimate_canopy(block: Block, stations: Mapping[str, Series], now: datetime)
     )
 
 
+def _longest_cold_run(block: Block, stations: Mapping[str, Series], canopy: CanopyEstimate, t10: float, ctx):
+    since = ctx.now - ctx.damage_lookback
+    runs = [
+        minutes_below(stations[link.station_id], t10, link.offset_c + block.cold_offset_c, since)
+        for link in block.stations
+        if link.station_id in canopy.stations_used
+    ]
+    return max(runs, default=0)
+
+
+def _equipment_decisions(block: Block, cond: Conditions, running: Mapping[str, datetime]) -> dict[str, Decision]:
+    out: dict[str, Decision] = {}
+    for machine in block.wind_machines:
+        out[machine.machine_id] = wind_machine.decide(machine, cond, running.get(machine.machine_id))
+    for zone in block.sprinkler_zones:
+        out[zone.zone_id] = sprinkler.decide(zone, cond, running.get(zone.zone_id))
+    for hs in block.heaters:
+        out[hs.set_id] = heater.decide(hs, cond, running.get(hs.set_id))
+    return out
+
+
 def evaluate_block(
     block: Block,
     stage: StageState,
     stations: Mapping[str, Series],
-    now: datetime,
+    ctx: EvaluationContext,
     projection: Projection | None = None,
-    running: Mapping[str, datetime] | None = None,
-    sunrise: datetime | None = None,
-    registry: TableRegistry = DEFAULT_TABLES,
-    bands: RiskBands | None = None,
 ) -> Assessment:
-    running = running or {}
-    threshold = block.threshold(registry, stage)
-    canopy = estimate_canopy(block, stations, now)
+    threshold = block.threshold(ctx.registry, stage)
+    canopy = estimate_canopy(block, stations, ctx.now, ctx.stale_after)
     notes: list[str] = []
     if canopy.stale:
         notes.append(f"stale or missing stations: {', '.join(canopy.stale)}")
 
-    below = 0
-    for link in block.stations:
-        if link.station_id in canopy.stations_used:
-            offset = link.offset_c + block.cold_offset_c
-            run = minutes_below(stations[link.station_id], threshold.t10_c, offset, now - timedelta(hours=6))
-            below = max(below, run)
-
+    below = _longest_cold_run(block, stations, canopy, threshold.t10_c, ctx)
     projected = projection.pessimistic_c + block.cold_offset_c if projection else None
-    risk = classify_risk(threshold, canopy.temp_c, projected, below, bands)
+    risk = classify_risk(threshold, canopy.temp_c, projected, below, ctx.bands)
     kill = threshold.kill_fraction(canopy.temp_c) if canopy.temp_c is not None else None
 
-    out = Assessment(block.block_id, now, threshold, canopy, risk, kill, projected, notes=notes)
+    out = Assessment(block.block_id, ctx.now, threshold, canopy, risk, kill, projected, notes=notes)
     if canopy.temp_c is None:
         out.notes.append("no canopy temperature; equipment left to the operator")
         return out
 
     cond = Conditions(
-        at=now,
+        at=ctx.now,
         canopy_temp_c=canopy.temp_c,
         critical_temp_c=threshold.t10_c,
         inversion_c=canopy.inversion_c,
         wind_mps=canopy.wind_mps,
-        sunrise=sunrise,
+        sunrise=ctx.sunrise,
         dew_point_c=canopy.dew_point_c,
     )
-    for machine in block.wind_machines:
-        out.decisions[machine.machine_id] = wind_machine.decide(machine, cond, running.get(machine.machine_id))
-    for zone in block.sprinkler_zones:
-        out.decisions[zone.zone_id] = sprinkler.decide(zone, cond, running.get(zone.zone_id))
-    for hs in block.heaters:
-        out.decisions[hs.set_id] = heater.decide(hs, cond, running.get(hs.set_id))
+    out.decisions = _equipment_decisions(block, cond, ctx.running)
     return out

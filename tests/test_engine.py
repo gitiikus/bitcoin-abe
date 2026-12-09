@@ -2,8 +2,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from budline.config import Settings
 from budline.engine import (
     Block,
+    EvaluationContext,
     RiskBands,
     RiskLevel,
     StageState,
@@ -16,13 +18,14 @@ from budline.engine import (
 from budline.equipment import SprinklerZone, Verdict, WindMachine
 from budline.equipment.heater import HeaterKind, HeaterSet
 from budline.forecast import Projection
-from budline.phenology import critical_table
+from budline.phenology import DEFAULT_TABLES, critical_table
 from budline.stations import Reading
 from budline.stations.series import Series
 
 NOW = datetime(2025, 4, 12, 11, 0, tzinfo=UTC)
 SUNRISE = datetime(2025, 4, 12, 13, 20, tzinfo=UTC)
 BLOOM = critical_table("apple").stage("full_bloom")
+CTX = EvaluationContext(NOW)
 
 
 def series(station, temps, step=10, upper=None, rh=None, wind=None):
@@ -70,15 +73,9 @@ def test_block_validation():
 
 def test_block_threshold_interpolates():
     b = block()
-    th = b.threshold(_reg(), StageState("green_tip", 0.5))
+    th = b.threshold(DEFAULT_TABLES, StageState("green_tip", 0.5))
     table = critical_table("apple")
     assert th.t10_c == pytest.approx((table.stage("green_tip").t10_c + table.stage("half_inch_green").t10_c) / 2)
-
-
-def _reg():
-    from budline.phenology import default_registry
-
-    return default_registry()
 
 
 def test_equipment_ids():
@@ -152,7 +149,7 @@ def test_evaluate_block_calm_night_starts_equipment():
         sprinkler_zones=(SprinklerZone("z1", 2, 3),),
     )
     stations = {"st-a": series("st-a", [1.0, 0.0, -1.2, -1.8], upper=2.5, rh=85, wind=0.3)}
-    a = evaluate_block(b, StageState("full_bloom"), stations, NOW, sunrise=SUNRISE)
+    a = evaluate_block(b, StageState("full_bloom"), stations, EvaluationContext(NOW, sunrise=SUNRISE))
     assert a.level is RiskLevel.CRITICAL
     assert a.decisions["wm1"].verdict is Verdict.START
     assert a.decisions["z1"].verdict is Verdict.START
@@ -164,14 +161,14 @@ def test_evaluate_block_calm_night_starts_equipment():
 def test_evaluate_block_uses_pessimistic_projection():
     stations = {"st-a": series("st-a", [6.0, 5.5], rh=60)}
     proj = Projection("blend", -1.5, 0.6)
-    a = evaluate_block(block(cold_offset_c=-0.5), StageState("full_bloom"), stations, NOW, projection=proj)
+    a = evaluate_block(block(cold_offset_c=-0.5), StageState("full_bloom"), stations, CTX, projection=proj)
     assert a.projected_min_c == pytest.approx(proj.pessimistic_c - 0.5)
     assert a.level is RiskLevel.WARNING
 
 
 def test_evaluate_block_without_data_skips_equipment():
     b = block(wind_machines=(WindMachine("wm1"),))
-    a = evaluate_block(b, StageState("full_bloom"), {}, NOW)
+    a = evaluate_block(b, StageState("full_bloom"), {}, CTX)
     assert a.canopy.temp_c is None
     assert a.decisions == {}
     assert any("no canopy" in n for n in a.notes)
@@ -181,14 +178,27 @@ def test_evaluate_block_without_data_skips_equipment():
 def test_evaluate_block_running_equipment_passed_through():
     b = block(heaters=(HeaterSet("h1", HeaterKind.RETURN_STACK, 40, 1),))
     stations = {"st-a": series("st-a", [4.0, 4.5])}
-    a = evaluate_block(
-        b, StageState("full_bloom"), stations, NOW, running={"h1": NOW - timedelta(hours=3)}, sunrise=None
-    )
+    ctx = EvaluationContext(NOW, running={"h1": NOW - timedelta(hours=3)})
+    a = evaluate_block(b, StageState("full_bloom"), stations, ctx)
     assert a.decisions["h1"].verdict is Verdict.STOP
 
 
 def test_damage_flag_after_long_cold_spell():
     temps = [-3.0] * 7
-    a = evaluate_block(block(), StageState("full_bloom"), {"st-a": series("st-a", temps)}, NOW)
+    a = evaluate_block(block(), StageState("full_bloom"), {"st-a": series("st-a", temps)}, CTX)
     assert a.level is RiskLevel.DAMAGE_LIKELY
     assert a.risk.minutes_below_t10 == 60
+
+
+def test_context_from_settings_controls_staleness():
+    ctx = EvaluationContext.from_settings(Settings(stale_station_minutes=90), NOW)
+    old = Series([Reading("st-a", NOW - timedelta(hours=1), air_temp_c=0.0)])
+    assert evaluate_block(block(), StageState("full_bloom"), {"st-a": old}, ctx).canopy.temp_c == 0.0
+    assert evaluate_block(block(), StageState("full_bloom"), {"st-a": old}, CTX).canopy.temp_c is None
+
+
+def test_short_lookback_limits_damage_run():
+    temps = [-3.0] * 7
+    ctx = EvaluationContext(NOW, damage_lookback=timedelta(minutes=20))
+    a = evaluate_block(block(), StageState("full_bloom"), {"st-a": series("st-a", temps)}, ctx)
+    assert a.risk.minutes_below_t10 == 20

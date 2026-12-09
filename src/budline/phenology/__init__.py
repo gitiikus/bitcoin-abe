@@ -1,5 +1,4 @@
 from budline.phenology.tables import (
-    CRITICAL_TABLES,
     DEFAULT_TABLES,
     CriticalTable,
     StageThreshold,
@@ -10,7 +9,6 @@ from budline.phenology.tables import (
 )
 
 __all__ = [
-    "CRITICAL_TABLES",
     "DEFAULT_TABLES",
     "CriticalTable",
     "StageThreshold",

@@ -40,17 +40,17 @@ _TS_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S.%f")
 class Toa5Importer:
     tz: ZoneInfo
     columns: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_COLUMNS))
+    upper_column: str | None = None
     name: str = "toa5"
+
+    def __post_init__(self) -> None:
+        if self.upper_column is not None:
+            self.columns = {**self.columns, self.upper_column: "upper_temp_c"}
 
     @staticmethod
     def sniff(head: str) -> bool:
         first = head.splitlines()[0] if head else ""
         return first.startswith('"TOA5"') or first.startswith("TOA5,")
-
-    def with_upper_sensor(self, column: str) -> Toa5Importer:
-        cols = dict(self.columns)
-        cols[column] = "upper_temp_c"
-        return Toa5Importer(self.tz, cols, self.name)
 
     def parse(self, text: str, station_id: str) -> ImportResult:
         result = ImportResult(source=self.name)

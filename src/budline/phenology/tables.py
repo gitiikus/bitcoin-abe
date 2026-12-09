@@ -238,7 +238,6 @@ def default_registry() -> TableRegistry:
 
 
 DEFAULT_TABLES = default_registry()
-CRITICAL_TABLES = {t.crop: t for t in (APPLE, PEAR, SWEET_CHERRY, PEACH)}
 
 
 def known_crops() -> list[str]:

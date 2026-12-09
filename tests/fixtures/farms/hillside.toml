@@ -1,0 +1,58 @@
+[farm]
+name = "Hillside Orchards"
+timezone = "America/Los_Angeles"
+lat = 47.42
+lon = -120.31
+
+[[stations]]
+id = "nw-tower"
+format = "toa5"
+upper_column = "AirTC_10m_Avg"
+elevation_m = 245
+
+[[stations]]
+id = "hilltop"
+format = "weatherlink"
+elevation_m = 290
+
+[[water_sources]]
+id = "upper-pond"
+pump_m3_h = 220
+stored_m3 = 4800
+recharge_m3_h = 15
+
+[[blocks]]
+id = "b7"
+name = "Lower Gala"
+crop = "apple"
+variety = "gala"
+area_ha = 4.0
+cold_offset_c = -0.6
+tags = ["low-spot"]
+stations = [{ id = "nw-tower" }]
+
+  [[blocks.wind_machines]]
+  id = "wm-3"
+  power = "electric"
+  electric_kw = 82
+
+  [[blocks.sprinkler_zones]]
+  id = "z7a"
+  area_ha = 2.0
+  rate_mm_h = 3.2
+  source = "upper-pond"
+
+[[blocks]]
+id = "c2"
+name = "Bing Ridge"
+crop = "cherry"
+area_ha = 2.5
+lat = 47.44
+stations = [{ id = "hilltop", weight = 2 }, { id = "nw-tower", offset_c = 0.8 }]
+
+  [[blocks.heaters]]
+  id = "c2-stacks"
+  kind = "return_stack"
+  count = 90
+  area_ha = 2.5
+  burn_hours = 8
