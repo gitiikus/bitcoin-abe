@@ -26,7 +26,7 @@ def test_farm_sync_dry_run(cli, tmp_path):
     changed = tmp_path / "f.toml"
     changed.write_text((FIX / "farms" / "hillside.toml").read_text().replace("rate_mm_h = 3.2", "rate_mm_h = 3.6"))
     out = cli("farm", "sync", "--dry-run", str(changed)).output
-    assert "updated   equipment:z7a" in out
+    assert "update   equipment:z7a: spec" in out
     assert "dry run" in out
     with cli.db.transaction() as s:
         assert s.scalar(select(EquipmentRow).where(EquipmentRow.code == "z7a")).spec["rate_mm_h"] == 3.2

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from budline.cli.core import db_app, farm_app, now, state
 from budline.config import FarmFileError, load_farm
 from budline.config.farm_file import review
-from budline.db import sync_farm
+from budline.db import plan_sync, sync_farm
 from budline.db.migrate import current, head, upgrade
 from budline.db.models import FarmRow
 
@@ -28,33 +28,71 @@ def db_status() -> None:
         raise typer.Exit(1)
 
 
-@farm_app.command("sync")
-def farm_sync(path: Path, dry_run: Annotated[bool, typer.Option("--dry-run")] = False) -> None:
+def _load_or_exit(path: Path):
     try:
-        farm = load_farm(path)
+        return load_farm(path)
     except FarmFileError as exc:
         for p in exc.problems:
             typer.echo(f"  {p}", err=True)
         raise typer.Exit(2) from None
-    session = state.db.session()
-    try:
-        report = sync_farm(session, farm, now())
-        for label, items in (("created", report.created), ("updated", report.updated),
-                             ("archived", report.archived), ("removed", report.removed)):
-            for item in items:
-                typer.echo(f"{label:9} {item}")
-        if not report.changed:
-            typer.echo("nothing to change")
-        for finding in review(farm):
-            if finding.severity == "warn":
-                typer.echo(f"check {finding}", err=True)
+
+
+def _print_plan(plan) -> None:
+    for change in plan.changes:
+        typer.echo(change.describe())
+    if not plan.changed:
+        typer.echo("nothing to change")
+
+
+@farm_app.command("sync")
+def farm_sync(path: Path, dry_run: Annotated[bool, typer.Option("--dry-run", help="same as farm diff")] = False):
+    farm = _load_or_exit(path)
+    with state.db.transaction() as s:
         if dry_run:
-            session.rollback()
+            _print_plan(plan_sync(s, farm, now()))
             typer.echo("dry run, nothing saved")
         else:
-            session.commit()
-    finally:
-        session.close()
+            report = sync_farm(s, farm, now())
+            for label, items in (("created", report.created), ("updated", report.updated),
+                                 ("archived", report.archived), ("removed", report.removed)):
+                for item in items:
+                    typer.echo(f"{label:9} {item}")
+            if not report.changed:
+                typer.echo("nothing to change")
+    for finding in review(farm):
+        if finding.severity == "warn":
+            typer.echo(f"check {finding}", err=True)
+
+
+@farm_app.command("diff")
+def farm_diff(path: Path) -> None:
+    """What farm sync would change for this file, field by field, without saving anything."""
+    farm = _load_or_exit(path)
+    with state.db.transaction() as s:
+        plan = plan_sync(s, farm, now())
+    _print_plan(plan)
+    if plan.changed:
+        raise typer.Exit(1)
+
+
+@farm_app.command("export")
+def farm_export(
+    farm: str,
+    out: Annotated[Path | None, typer.Option("--out")] = None,
+    like: Annotated[Path | None, typer.Option("--like", help="farm file to copy pump specs from")] = None,
+) -> None:
+    """Write the farm as the database knows it back out as a farm file."""
+    from budline.cli.core import farm_by_name
+    from budline.config.farm_file.export import export_farm
+
+    water = list(_load_or_exit(like).water.values()) if like else []
+    with state.db.transaction() as s:
+        text = export_farm(s, farm_by_name(s, farm).id, water)
+    if out is None:
+        typer.echo(text, nl=False)
+    else:
+        out.write_text(text)
+        typer.echo(f"wrote {out}")
 
 
 @farm_app.command("list")
