@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import JSON, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from budline.db.models.base import Base, utcnow
+
+
+class ReadingRow(Base):
+    __tablename__ = "readings"
+    __table_args__ = (
+        UniqueConstraint("station_id", "observed_at"),
+        Index("ix_readings_station_time", "station_id", "observed_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id", ondelete="CASCADE"))
+    observed_at: Mapped[datetime]
+    air_temp_c: Mapped[float | None] = mapped_column(Float)
+    rh_pct: Mapped[float | None] = mapped_column(Float)
+    dew_point_c: Mapped[float | None] = mapped_column(Float)
+    wind_speed_mps: Mapped[float | None] = mapped_column(Float)
+    wind_dir_deg: Mapped[float | None] = mapped_column(Float)
+    upper_temp_c: Mapped[float | None] = mapped_column(Float)
+    leaf_wetness: Mapped[float | None] = mapped_column(Float)
+    battery_v: Mapped[float | None] = mapped_column(Float)
+    flags: Mapped[str] = mapped_column(String(120), default="")
+    source: Mapped[str] = mapped_column(String(24), default="push")
+    ingested_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class QcIssueRow(Base):
+    __tablename__ = "qc_issues"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id", ondelete="CASCADE"), index=True)
+    observed_at: Mapped[datetime]
+    field: Mapped[str] = mapped_column(String(32))
+    code: Mapped[str] = mapped_column(String(32))
+    severity: Mapped[str] = mapped_column(String(8))
+    detail: Mapped[str] = mapped_column(Text, default="")
+
+
+class AssessmentRow(Base):
+    __tablename__ = "assessments"
+    __table_args__ = (Index("ix_assessments_block_time", "block_id", "evaluated_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    block_id: Mapped[int] = mapped_column(ForeignKey("blocks.id", ondelete="CASCADE"))
+    evaluated_at: Mapped[datetime]
+    level: Mapped[int] = mapped_column(Integer)
+    canopy_temp_c: Mapped[float | None] = mapped_column(Float)
+    t10_c: Mapped[float] = mapped_column(Float)
+    projected_min_c: Mapped[float | None] = mapped_column(Float)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)

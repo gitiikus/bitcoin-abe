@@ -1,0 +1,48 @@
+from alembic.autogenerate import compare_metadata
+from alembic.runtime.migration import MigrationContext
+from sqlalchemy import inspect
+
+from budline.db import Database
+from budline.db.migrate import current, downgrade, head, pending, upgrade
+from budline.db.models import Base
+
+
+def fresh(tmp_path):
+    return Database(f"sqlite:///{tmp_path / 'm.sqlite3'}")
+
+
+def test_upgrade_to_head_creates_every_table(tmp_path):
+    db = fresh(tmp_path)
+    assert pending(db.engine)
+    upgrade(db.engine)
+    assert current(db.engine) == head()
+    assert not pending(db.engine)
+    tables = set(inspect(db.engine).get_table_names()) - {"alembic_version"}
+    assert tables == set(Base.metadata.tables)
+
+
+def test_migrations_match_models(tmp_path):
+    db = fresh(tmp_path)
+    upgrade(db.engine)
+    with db.engine.connect() as conn:
+        diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
+    assert diff == []
+
+
+def test_downgrade_to_base_drops_everything(tmp_path):
+    db = fresh(tmp_path)
+    upgrade(db.engine)
+    downgrade(db.engine, "base")
+    assert set(inspect(db.engine).get_table_names()) <= {"alembic_version"}
+    assert current(db.engine) is None
+
+
+def test_migrated_schema_is_usable(tmp_path, hillside_farm):
+    from budline.db import load_blocks, sync_farm
+
+    db = fresh(tmp_path)
+    upgrade(db.engine)
+    with db.transaction() as s:
+        farm_id = sync_farm(s, hillside_farm).farm_id
+    with db.transaction() as s:
+        assert set(load_blocks(s, farm_id)) == {"b7", "c2"}
