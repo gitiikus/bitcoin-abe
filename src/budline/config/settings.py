@@ -31,6 +31,13 @@ class QcSettings(BaseModel):
     overrides: dict[str, dict[str, float]] = {}
 
 
+class ApiSettings(BaseModel):
+    cache_seconds: float = Field(20.0, gt=0)
+    push_per_minute: int = Field(120, ge=1)
+    push_burst: int = Field(60, ge=1)
+    metrics_public: bool = False
+
+
 class RetentionSettings(BaseModel):
     raw_days: int = Field(90, ge=7)
     bucket_minutes: int = Field(30, ge=5, le=240)
@@ -83,6 +90,7 @@ class Settings(BaseSettings):
     qc: QcSettings = QcSettings()
     prices: PriceSettings = PriceSettings()
     retention: RetentionSettings = RetentionSettings()
+    api: ApiSettings = ApiSettings()
     alerts: AlertSettings = AlertSettings()
 
     @field_validator("timezone")

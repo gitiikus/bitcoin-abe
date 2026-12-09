@@ -6,89 +6,81 @@ from budline.alerts import AlertKind, Signal, reconcile
 from budline.api.routers.hooks import signature
 from budline.db.models import ContactRow
 from budline.engine import RiskLevel
-from tests.api_support import HOOK_SECRET, NOW, auth
+from tests.api_support import HOOK_SECRET, NOW
 
 
 def url(farm_id, block="b7", rest=""):
     return f"/farms/{farm_id}/blocks/{block}{rest}"
 
 
-def test_start_stop_run(env):
-    client, farm_id, p = env
-    r = client.post(url(farm_id, rest="/equipment/wm-3/start"), headers=auth(p["operator"]))
+def test_start_stop_run(env, api):
+    _, farm_id, _ = env
+    r = api.post(url(farm_id, rest="/equipment/wm-3/start"), "operator")
     assert r.status_code == 201
     assert r.json()["started_by"] == "op@x"
-    again = client.post(url(farm_id, rest="/equipment/wm-3/start"), headers=auth(p["operator"]))
+    again = api.post(url(farm_id, rest="/equipment/wm-3/start"), "operator")
     assert again.status_code == 409
-    stop = client.post(url(farm_id, rest="/equipment/wm-3/stop"), json={"reason": "sun up"},
-                       headers=auth(p["operator"]))
+    stop = api.post(url(farm_id, rest="/equipment/wm-3/stop"), "operator", json={"reason": "sun up"})
     assert stop.json()["stop_reason"] == "sun up"
-    assert client.post(url(farm_id, rest="/equipment/wm-3/stop"), json={},
-                       headers=auth(p["operator"])).status_code == 409
-    runs = client.get(url(farm_id, rest="/runs"), headers=auth(p["owner"])).json()
+    assert api.post(url(farm_id, rest="/equipment/wm-3/stop"), "operator", json={}).status_code == 409
+    runs = api.get(url(farm_id, rest="/runs"), "owner").json()
     assert [(r["equipment"], r["stopped_at"] is not None) for r in runs] == [("wm-3", True)]
 
 
-def test_operator_limited_to_own_block(env):
-    client, farm_id, p = env
-    r = client.post(url(farm_id, "c2", "/equipment/c2-stacks/start"), headers=auth(p["operator"]))
+def test_operator_limited_to_own_block(env, api):
+    _, farm_id, _ = env
+    r = api.post(url(farm_id, "c2", "/equipment/c2-stacks/start"), "operator")
     assert r.status_code == 404
-    r = client.post(url(farm_id, "c2", "/equipment/c2-stacks/start"), headers=auth(p["viewer"]))
+    r = api.post(url(farm_id, "c2", "/equipment/c2-stacks/start"), "viewer")
     assert r.status_code == 403
 
 
-def test_unknown_equipment_and_block(env):
-    client, farm_id, p = env
-    assert client.post(url(farm_id, rest="/equipment/nope/start"), headers=auth(p["owner"])).status_code == 404
-    assert client.get(url(farm_id, "zz", "/runs"), headers=auth(p["owner"])).status_code == 404
+def test_unknown_equipment_and_block(env, api):
+    _, farm_id, _ = env
+    assert api.post(url(farm_id, rest="/equipment/nope/start"), "owner").status_code == 404
+    assert api.get(url(farm_id, "zz", "/runs"), "owner").status_code == 404
 
 
-def test_out_of_service_stops_and_blocks_runs(env):
-    client, farm_id, p = env
-    client.post(url(farm_id, rest="/equipment/z7a/start"), headers=auth(p["operator"]))
-    r = client.put(url(farm_id, rest="/equipment/z7a/service"), json={"out_of_service": True},
-                   headers=auth(p["operator"]))
+def test_out_of_service_stops_and_blocks_runs(env, api):
+    _, farm_id, _ = env
+    api.post(url(farm_id, rest="/equipment/z7a/start"), "operator")
+    r = api.put(url(farm_id, rest="/equipment/z7a/service"), "operator", json={"out_of_service": True})
     assert r.status_code == 403
-    r = client.put(url(farm_id, rest="/equipment/z7a/service"), json={"out_of_service": True},
-                   headers=auth(p["manager"]))
+    r = api.put(url(farm_id, rest="/equipment/z7a/service"), "manager", json={"out_of_service": True})
     assert r.status_code == 204
-    runs = client.get(url(farm_id, rest="/runs"), headers=auth(p["owner"])).json()
+    runs = api.get(url(farm_id, rest="/runs"), "owner").json()
     assert runs[0]["stop_reason"] == "taken out of service"
-    assert client.post(url(farm_id, rest="/equipment/z7a/start"),
-                       headers=auth(p["operator"])).status_code == 409
+    assert api.post(url(farm_id, rest="/equipment/z7a/start"), "operator").status_code == 409
 
 
-def test_record_stage_validation(env):
-    client, farm_id, p = env
-    ok = client.post(url(farm_id, rest="/stages"), json={"stage": "first_pink", "progress": 0.3},
-                     headers=auth(p["operator"]))
+def test_record_stage_validation(env, api):
+    _, farm_id, _ = env
+    ok = api.post(url(farm_id, rest="/stages"), "operator", json={"stage": "first_pink", "progress": 0.3})
     assert ok.status_code == 201
     assert ok.json()["observer"] == "op@x"
-    bad = client.post(url(farm_id, rest="/stages"), json={"stage": "popcorn"}, headers=auth(p["operator"]))
+    bad = api.post(url(farm_id, rest="/stages"), "operator", json={"stage": "popcorn"})
     assert bad.status_code == 422
     assert "first_pink" in bad.json()["detail"]
-    back = client.post(url(farm_id, rest="/stages"), json={"stage": "green_tip"}, headers=auth(p["operator"]))
+    back = api.post(url(farm_id, rest="/stages"), "operator", json={"stage": "green_tip"})
     assert back.status_code == 409
     future = (NOW + timedelta(hours=2)).isoformat()
-    fut = client.post(url(farm_id, rest="/stages"), json={"stage": "full_bloom", "observed_at": future},
-                      headers=auth(p["operator"]))
+    fut = api.post(url(farm_id, rest="/stages"), "operator", json={"stage": "full_bloom", "observed_at": future})
     assert fut.status_code == 422
-    history = client.get(url(farm_id, rest="/stages"), headers=auth(p["owner"])).json()
+    history = api.get(url(farm_id, rest="/stages"), "owner").json()
     assert [h["stage"] for h in history] == ["first_pink"]
 
 
-def test_older_observation_may_be_earlier_stage(env):
-    client, farm_id, p = env
-    client.post(url(farm_id, rest="/stages"), json={"stage": "first_pink"}, headers=auth(p["operator"]))
+def test_older_observation_may_be_earlier_stage(env, api):
+    _, farm_id, _ = env
+    api.post(url(farm_id, rest="/stages"), "operator", json={"stage": "first_pink"})
     earlier = (NOW - timedelta(days=5)).isoformat()
-    r = client.post(url(farm_id, rest="/stages"), json={"stage": "green_tip", "observed_at": earlier},
-                    headers=auth(p["operator"]))
+    r = api.post(url(farm_id, rest="/stages"), "operator", json={"stage": "green_tip", "observed_at": earlier})
     assert r.status_code == 201
 
 
-def test_viewer_cannot_record_stage(env):
-    client, farm_id, p = env
-    r = client.post(url(farm_id, "c2", "/stages"), json={"stage": "first_white"}, headers=auth(p["viewer"]))
+def test_viewer_cannot_record_stage(env, api):
+    _, farm_id, _ = env
+    r = api.post(url(farm_id, "c2", "/stages"), "viewer", json={"stage": "first_white"})
     assert r.status_code == 403
 
 

@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import select
 
 from budline import calibration
-from budline.api.deps import NowDep, PrincipalDep, SessionDep
+from budline.api.deps import NowDep, PrincipalDep, PushLimit, SessionDep
 from budline.api.routers.common import farm_for, time_window
 from budline.api.schemas import CalibrationIn, CalibrationOut, IngestOut, ReadingBatch, ReadingOut
 from budline.auth import Action
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/farms/{farm_id}/stations/{code}/readings", tags=["re
 MAX_WINDOW = timedelta(days=7)
 
 
-@router.post("", response_model=IngestOut, status_code=status.HTTP_202_ACCEPTED)
+@router.post("", response_model=IngestOut, status_code=status.HTTP_202_ACCEPTED, dependencies=[PushLimit])
 def push_readings(
     farm_id: int,
     code: str,
@@ -40,6 +40,8 @@ def push_readings(
     report = ingest_readings(
         session, station, readings, now, source="push", qc_config=QcConfig.from_settings(request.app.state.settings)
     )
+    if report.stored:
+        request.app.state.cache.invalidate(("health", farm_id))
     return IngestOut.model_validate({**report.__dict__, "issues": report.issue_counts()})
 
 

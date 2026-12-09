@@ -44,3 +44,13 @@ def get_principal(request: Request, session: SessionDep, now: NowDep) -> Princip
 
 
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
+
+
+def push_rate_limit(request: Request, principal: PrincipalDep) -> None:
+    """Loggers and controllers that loop on retries should not be able to swamp the worker database."""
+    wait = request.app.state.push_limiter.allow(principal.label)
+    if wait > 0:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "slow down", {"Retry-After": str(int(wait) + 1)})
+
+
+PushLimit = Depends(push_rate_limit)

@@ -27,6 +27,38 @@ def auth(tok: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {tok}"}
 
 
+class Caller:
+    """Calls the test API as one of the fixture people: api.get("/farms", "viewer")."""
+
+    def __init__(self, client: TestClient, people: dict) -> None:
+        self.client = client
+        self.people = people
+
+    def _do(self, method: str, url: str, role: str | None, **kw):
+        headers = kw.pop("headers", {})
+        if role is not None:
+            headers = {**headers, **auth(self.people[role])}
+        return self.client.request(method, url, headers=headers, **kw)
+
+    def get(self, url: str, role: str | None = None, **kw):
+        return self._do("GET", url, role, **kw)
+
+    def post(self, url: str, role: str | None = None, **kw):
+        return self._do("POST", url, role, **kw)
+
+    def put(self, url: str, role: str | None = None, **kw):
+        return self._do("PUT", url, role, **kw)
+
+    def delete(self, url: str, role: str | None = None, **kw):
+        return self._do("DELETE", url, role, **kw)
+
+
+@pytest.fixture
+def api(env) -> Caller:
+    client, _, people = env
+    return Caller(client, people)
+
+
 @pytest.fixture
 def env(farm_db):
     """(client, farm_id, tokens) with one user per role plus a station token for nw-tower."""

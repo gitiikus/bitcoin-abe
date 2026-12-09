@@ -5,7 +5,7 @@ from datetime import timedelta
 from fastapi import APIRouter, HTTPException, status
 
 from budline import commands
-from budline.api.deps import NowDep, PrincipalDep, SessionDep
+from budline.api.deps import NowDep, PrincipalDep, PushLimit, SessionDep
 from budline.api.schemas import AckIn, PendingCommand, TelemetryBatch, TelemetryOut
 from budline.auth import Action
 from budline.db.models import BlockRow
@@ -47,7 +47,7 @@ def ack_command(controller_id: str, command_id: int, body: AckIn, session: Sessi
     commands.acknowledge(session, controller_id, command_id, body.ok, now, body.detail)
 
 
-@router.post("/telemetry", response_model=TelemetryOut, status_code=status.HTTP_202_ACCEPTED)
+@router.post("/telemetry", response_model=TelemetryOut, status_code=status.HTTP_202_ACCEPTED, dependencies=[PushLimit])
 def push_telemetry(controller_id: str, batch: TelemetryBatch, session: SessionDep, principal: PrincipalDep,
                    now: NowDep):
     eq = _controller(session, principal, controller_id)
