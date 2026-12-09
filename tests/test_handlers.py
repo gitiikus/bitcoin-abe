@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from budline.db import readings as repo
-from budline.db.models import AssessmentRow, BlockRow, EquipmentRow, EquipmentRunRow, JobRow, StageObservationRow
+from budline.db.models import AssessmentRow, BlockRow, EquipmentRow, EquipmentRunRow, JobRow
 from budline.engine import RiskLevel
 from budline.evaluation import current_stage, evaluate_farm, running_equipment
 from budline.ingest import ingest_readings
@@ -14,7 +14,7 @@ from budline.jobs import Worker, enqueue
 from budline.jobs.handlers import EVALUATE_FARM, INGEST_FILE, build_registry
 from budline.phenology import DEFAULT_TABLES
 from budline.stations import Reading
-from tests.factories import make_block
+from tests.factories import make_block, scout_stage, store_readings
 
 LOGGERS = Path(__file__).parent / "fixtures" / "loggers"
 NOW = datetime(2025, 4, 13, 10, 0, tzinfo=UTC)
@@ -26,20 +26,15 @@ def farm_id(farm_db):
 
 
 def seed_cold_night(db, farm_id, temps=(1.0, 0.2, -0.6, -1.4, -2.0)):
-    with db.transaction() as s:
-        st = repo.station_by_code(s, farm_id, "nw-tower")
-        rs = [
-            Reading("nw-tower", NOW - timedelta(minutes=10 * (len(temps) - 1 - i)), air_temp_c=t,
-                    upper_temp_c=t + 2.5, rh_pct=85)
-            for i, t in enumerate(temps)
-        ]
-        ingest_readings(s, st, rs, NOW)
+    store_readings(db, farm_id, [
+        Reading("nw-tower", NOW - timedelta(minutes=10 * (len(temps) - 1 - i)), air_temp_c=t, upper_temp_c=t + 2.5,
+                rh_pct=85)
+        for i, t in enumerate(temps)
+    ], now=NOW)
 
 
 def observe(db, code, stage, progress=0.0):
-    with db.transaction() as s:
-        pk = s.scalar(select(BlockRow.id).where(BlockRow.code == code))
-        s.add(StageObservationRow(block_id=pk, stage=stage, progress=progress, observed_at=NOW - timedelta(days=1)))
+    scout_stage(db, code, stage, NOW - timedelta(days=1), progress)
 
 
 def test_current_stage_defaults_to_first(db, farm_id):

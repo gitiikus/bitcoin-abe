@@ -20,6 +20,7 @@ from budline.api.routers import (
     operations,
     planning,
     readings,
+    replay,
     reports,
     scouting,
     session,
@@ -54,7 +55,7 @@ def create_app(
         return {"ok": True, "version": __version__}
 
     for module in (farms, readings, alerts, operations, scouting, hooks, reports, admin, controllers, supplies,
-                   offsets, metrics, planning, session, farm_file):
+                   offsets, metrics, planning, session, farm_file, replay):
         app.include_router(module.router)
     app.include_router(readings.calibration_router)
     app.mount("/dashboard", StaticFiles(directory=STATIC, html=True), name="dashboard")

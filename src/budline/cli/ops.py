@@ -160,3 +160,38 @@ def plan(farm: str) -> None:
     for sc in p.supplies:
         flag = f" SHORT by {sc.short_by:.0f}" if sc.short_by else ""
         typer.echo(f"  {sc.supply}: need {sc.needed:.0f} {sc.unit}, have {sc.on_hand:.0f}{flag}")
+
+
+@app.command("replay")
+def replay(
+    farm: str,
+    night: str,
+    step: Annotated[int, typer.Option(min=2, max=60, help="minutes between steps")] = 10,
+    block: Annotated[list[str] | None, typer.Option("--block")] = None,
+    every: Annotated[int, typer.Option(min=1, help="print every nth step plus any change")] = 6,
+) -> None:
+    """Rerun a stored night through the engine and compare with what the crew did."""
+    from datetime import date, timedelta
+
+    from budline.replay import replay_night, timeline_rows
+
+    try:
+        evening = date.fromisoformat(night)
+    except ValueError:
+        raise typer.BadParameter("night is the evening date, YYYY-MM-DD") from None
+    with state.db.transaction() as s:
+        f = farm_by_name(s, farm)
+        try:
+            result = replay_night(s, f.id, evening, timedelta(minutes=step), blocks=block)
+        except LookupError as exc:
+            raise typer.BadParameter(str(exc.args[0])) from None
+    tz = ZoneInfo(f.timezone)
+    typer.echo(f"{result.farm}, night of {result.night.evening}")
+    for code, rep in result.blocks.items():
+        typer.echo(f"{code}  peak {rep.peak.label}")
+        for st in timeline_rows(rep, every):
+            canopy = "  n/a" if st.canopy_c is None else f"{st.canopy_c:5.1f}"
+            change = " ".join([*(f"+{e}" for e in st.starts), *(f"-{e}" for e in st.stops)])
+            typer.echo(f"  {st.at.astimezone(tz):%H:%M} {canopy}C {st.level.label:13} {change}".rstrip())
+        for c in rep.comparisons:
+            typer.echo(f"  {c.equipment}: engine {c.engine_hours:g}h, crew {c.actual_hours:g}h, {c.verdict}")

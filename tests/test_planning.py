@@ -3,19 +3,16 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import select
 
 from budline import inventory
-from budline.db import readings as repo
-from budline.db.models import BlockRow, StageObservationRow
 from budline.equipment import SprinklerZone, WindMachine
 from budline.equipment.base import PowerSource
 from budline.equipment.heater import HeaterKind, HeaterSet
 from budline.equipment.rates import Rates, rates_of
-from budline.ingest import ingest_readings
 from budline.planning import crossing_time, plan_night, tonight
 from budline.solar import Night, frost_night
 from budline.stations import Reading
+from tests.factories import scout_stage, store_readings
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 LAT, LON = 47.42, -120.31
@@ -57,14 +54,12 @@ def test_tonight_switches_at_sunrise():
 
 def _cold_evening(db, farm_id, evening=date(2025, 4, 12)):
     n = frost_night(evening, LAT, LON)
+    store_readings(db, farm_id, [
+        Reading("nw-tower", n.sunset + timedelta(minutes=15 * k), air_temp_c=6.0 - 2.6 * math.sqrt(k / 4),
+                dew_point_c=-6.0, upper_temp_c=7.0) for k in range(13)
+    ], now=n.sunset + timedelta(hours=4))
+    scout_stage(db, "b7", "full_bloom", n.sunset - timedelta(days=1))
     with db.transaction() as s:
-        st = repo.station_by_code(s, farm_id, "nw-tower")
-        rows = [Reading("nw-tower", n.sunset + timedelta(minutes=15 * k), air_temp_c=6.0 - 2.6 * math.sqrt(k / 4),
-                        dew_point_c=-6.0, upper_temp_c=7.0) for k in range(13)]
-        ingest_readings(s, st, rows, n.sunset + timedelta(hours=4))
-        b7 = s.scalar(select(BlockRow).where(BlockRow.code == "b7"))
-        s.add(StageObservationRow(block_id=b7.id, stage="full_bloom", progress=0.0, source="scout",
-                                  observed_at=n.sunset - timedelta(days=1)))
         inventory.log_event(s, inventory.supply(s, farm_id, "shop-diesel"), inventory.EventKind.COUNT, 100,
                             n.sunset - timedelta(hours=2), "ana")
     return n

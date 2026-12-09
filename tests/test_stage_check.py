@@ -4,8 +4,9 @@ import pytest
 from sqlalchemy import select
 
 from budline.db import readings as repo
-from budline.db.models import BlockRow, StageObservationRow, StationDayRow
+from budline.db.models import BlockRow, StationDayRow
 from budline.stage_check import ModelCheck, StageMiss, check_block
+from tests.factories import scout_stage
 
 
 def seed_days(db, farm_id, n=100, tmin=1.0, tmax=14.0):
@@ -17,9 +18,7 @@ def seed_days(db, farm_id, n=100, tmin=1.0, tmax=14.0):
 
 
 def scout(db, stage, when):
-    with db.transaction() as s:
-        b7 = s.scalar(select(BlockRow).where(BlockRow.code == "b7"))
-        s.add(StageObservationRow(block_id=b7.id, stage=stage, progress=0.0, observed_at=when, source="scout"))
+    scout_stage(db, "b7", stage, when)
 
 
 def test_check_block_compares_each_scouting(farm_db):

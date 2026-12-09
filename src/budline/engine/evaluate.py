@@ -9,10 +9,22 @@ from budline.engine.model import Block, StageState
 from budline.engine.risk import RiskBands, RiskCall, RiskLevel, classify_risk, minutes_below
 from budline.equipment import heater, sprinkler, wind_machine
 from budline.equipment.base import Conditions, Decision, Verdict
+from budline.equipment.heater import HeaterRules
+from budline.equipment.sprinkler import SprinklerRules
+from budline.equipment.wind_machine import WindRules
 from budline.forecast import Projection
 from budline.phenology import DEFAULT_TABLES, StageThreshold, TableRegistry
 from budline.stations.series import Series
 from budline.units import station_pressure_kpa
+
+
+@dataclass(frozen=True)
+class EquipmentRules:
+    """Rule overrides per equipment kind; None keeps each module's defaults. Used for what-if replays."""
+
+    wind: WindRules | None = None
+    sprinkler: SprinklerRules | None = None
+    heater: HeaterRules | None = None
 
 
 @dataclass(frozen=True)
@@ -26,6 +38,7 @@ class EvaluationContext:
     damage_lookback: timedelta = timedelta(hours=6)
     sensor_heights: Mapping[str, tuple[float, float]] = field(default_factory=dict)
     elevations: Mapping[str, float] = field(default_factory=dict)
+    rules: EquipmentRules = field(default_factory=EquipmentRules)
 
     @classmethod
     def from_settings(cls, settings, now: datetime, **kw) -> EvaluationContext:
@@ -88,14 +101,16 @@ def _longest_cold_run(block: Block, stations: Mapping[str, Series], canopy: Cano
     return max(runs, default=0)
 
 
-def _equipment_decisions(block: Block, cond: Conditions, running: Mapping[str, datetime]) -> dict[str, Decision]:
+def _equipment_decisions(
+    block: Block, cond: Conditions, running: Mapping[str, datetime], rules: EquipmentRules
+) -> dict[str, Decision]:
     out: dict[str, Decision] = {}
-    for machine in block.wind_machines:
-        out[machine.machine_id] = wind_machine.decide(machine, cond, running.get(machine.machine_id))
-    for zone in block.sprinkler_zones:
-        out[zone.zone_id] = sprinkler.decide(zone, cond, running.get(zone.zone_id))
-    for hs in block.heaters:
-        out[hs.set_id] = heater.decide(hs, cond, running.get(hs.set_id))
+    for m in block.wind_machines:
+        out[m.machine_id] = wind_machine.decide(m, cond, running.get(m.machine_id), rules.wind)
+    for z in block.sprinkler_zones:
+        out[z.zone_id] = sprinkler.decide(z, cond, running.get(z.zone_id), rules.sprinkler)
+    for h in block.heaters:
+        out[h.set_id] = heater.decide(h, cond, running.get(h.set_id), rules.heater)
     return out
 
 
@@ -135,5 +150,5 @@ def evaluate_block(
         dew_point_c=canopy.dew_point_c,
         pressure_kpa=station_pressure_kpa(block.elevation_m),
     )
-    out.decisions = _equipment_decisions(block, cond, ctx.running)
+    out.decisions = _equipment_decisions(block, cond, ctx.running, ctx.rules)
     return out

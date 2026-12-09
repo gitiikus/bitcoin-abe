@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -24,7 +24,6 @@ from budline.stations.series import Series
 LOOKBACK = timedelta(hours=14)
 
 
-
 @dataclass
 class FarmSnapshot:
     """Everything evaluate_farm reads from the database, loaded once per run."""
@@ -40,31 +39,41 @@ class FarmSnapshot:
     station_pks: dict[str, int]
 
     @classmethod
-    def load(cls, session: Session, farm_id: int, now: datetime) -> FarmSnapshot:
+    def load(cls, session: Session, farm_id: int, now: datetime, since: datetime | None = None) -> FarmSnapshot:
+        """Load blocks and station readings up to now, from since (default LOOKBACK before now)."""
         farm = session.get(FarmRow, farm_id)
         if farm is None:
             raise LookupError(f"farm {farm_id} not found")
-        blocks = load_blocks(session, farm_id)
-        pks = dict(
-            session.execute(
-                select(BlockRow.code, BlockRow.id).where(BlockRow.farm_id == farm_id, BlockRow.archived.is_(False))
-            ).all()
-        )
-        cols = (StationRow.code, StationRow.id, StationRow.canopy_height_m, StationRow.upper_height_m,
-                StationRow.elevation_m, StationRow.site_formula)
-        station_q = select(*cols).where(StationRow.farm_id == farm_id, StationRow.active.is_(True))
-        station_rows = session.execute(station_q).all()
+        stations = _active_stations(session, farm_id)
         return cls(
             farm=farm,
-            blocks=blocks,
-            block_pks=pks,
-            stations=repo.series_for(session, farm_id, [r[0] for r in station_rows], now - LOOKBACK, now),
-            heights={r[0]: (r[2], r[3]) for r in station_rows},
-            elevations={r[0]: r[4] for r in station_rows},
-            formulas={r[0]: f for r in station_rows if (f := formula_from_json(r[5])) is not None},
+            blocks=load_blocks(session, farm_id),
+            block_pks=_block_pks(session, farm_id),
+            stations=repo.series_for(session, farm_id, list(stations), since or now - LOOKBACK, now),
+            heights={code: (st.canopy_height_m, st.upper_height_m) for code, st in stations.items()},
+            elevations={code: st.elevation_m for code, st in stations.items()},
+            formulas={code: f for code, st in stations.items() if (f := formula_from_json(st.site_formula))},
             night=night_for(now, farm.lat, farm.lon, ZoneInfo(farm.timezone)),
-            station_pks={code: pk for code, pk, *_ in station_rows},
+            station_pks={code: st.id for code, st in stations.items()},
         )
+
+    def as_of(self, moment: datetime) -> FarmSnapshot:
+        """The same farm seen at an earlier moment: only readings up to then, within the usual lookback."""
+        visible = {code: s.window(moment - LOOKBACK, moment) for code, s in self.stations.items()}
+        return replace(self, stations=visible)
+
+
+def _active_stations(session: Session, farm_id: int) -> dict[str, StationRow]:
+    rows = session.scalars(select(StationRow).where(StationRow.farm_id == farm_id, StationRow.active.is_(True)))
+    return {st.code: st for st in rows}
+
+
+def _block_pks(session: Session, farm_id: int) -> dict[str, int]:
+    return dict(
+        session.execute(
+            select(BlockRow.code, BlockRow.id).where(BlockRow.farm_id == farm_id, BlockRow.archived.is_(False))
+        ).all()
+    )
 
 
 def primary_station_pk(snap: FarmSnapshot, block: Block) -> int | None:

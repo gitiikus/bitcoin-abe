@@ -12,9 +12,8 @@ from budline import inventory
 from budline.db.models import BlockRow, EquipmentRow, FarmRow, SupplyRow
 from budline.equipment import codec
 from budline.equipment.rates import rates_of
-from budline.evaluation import current_stage
-from budline.phenology import DEFAULT_TABLES
-from budline.snapshot import FarmSnapshot, block_projection, external_projection, primary_station_pk
+from budline.evaluation import assess_snapshot
+from budline.snapshot import FarmSnapshot, external_projection
 from budline.solar import Night, frost_night
 
 PLAN_MARGIN_C = 1.0
@@ -76,33 +75,24 @@ def tonight(now: datetime, lat: float, lon: float, tz: ZoneInfo) -> Night:
 
 def plan_night(session: Session, farm_id: int, now: datetime, margin_c: float = PLAN_MARGIN_C) -> NightPlan:
     farm = session.get(FarmRow, farm_id)
-    tz = ZoneInfo(farm.timezone)
-    night = tonight(now, farm.lat, farm.lon, tz)
+    night = tonight(now, farm.lat, farm.lon, ZoneInfo(farm.timezone))
     snap = FarmSnapshot.load(session, farm_id, now)
     snap.night = night
     extra = external_projection(session, farm_id, night, now)
     plans: list[BlockPlan] = []
     notes: list[str] = []
-    for code, block in sorted(snap.blocks.items()):
-        pk = snap.block_pks[code]
-        stage = current_stage(session, pk, block, DEFAULT_TABLES, now, tz, primary_station_pk(snap, block))
-        t10 = block.threshold(DEFAULT_TABLES, stage).t10_c
-        proj = block_projection(block, snap, extra)
-        low = proj.pessimistic_c + block.cold_offset_c if proj is not None else None
+    for code, a, stage in assess_snapshot(session, snap, now, {}, external=extra, project=True):
+        t10, low = a.threshold.t10_c, a.projected_min_c
         at_risk = low is not None and low <= t10 + margin_c
-        start_by = None
-        hours = 0.0
+        start_by, hours = None, 0.0
         if at_risk:
-            latest = [snap.stations[s.station_id].latest("air_temp_c") for s in block.stations
-                      if s.station_id in snap.stations]
-            temps = [r.air_temp_c for r in latest if r is not None]
-            sunset_temp = max(temps) if temps else t10 + 6.0
-            start_by = crossing_time(night, sunset_temp, low, t10 + margin_c) or night.sunset
+            latest = a.canopy.temp_c if a.canopy.temp_c is not None else t10 + 6.0
+            start_by = crossing_time(night, latest, low, t10 + margin_c) or night.sunset
             hours = math.ceil(((night.sunrise + timedelta(hours=1)) - start_by).total_seconds() / 1800) / 2
         if low is None:
             notes.append(f"{code}: no projection, nothing to plan against")
         plans.append(BlockPlan(code, stage.stage, t10, low, at_risk, start_by, hours,
-                               block.equipment_ids if at_risk else []))
+                               snap.blocks[code].equipment_ids if at_risk else []))
     return NightPlan(farm.name, night, plans, _supplies(session, farm_id, plans, now), notes)
 
 

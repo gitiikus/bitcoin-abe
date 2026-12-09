@@ -117,3 +117,24 @@ def add_assessments(db, block_code: str, rows, t10_c: float = -2.2) -> None:
                           projected_min_c=(payload or {}).pop("projected_min_c", None), payload=payload or {})
             for at, level, canopy, payload in rows
         )
+
+
+def store_readings(db, farm_id: int, rows, station: str = "nw-tower", now: datetime | None = None):
+    """Push readings for one fixture station through the normal ingest path."""
+    from budline.db import readings as repo
+    from budline.ingest import ingest_readings
+
+    rows = list(rows)
+    with db.transaction() as s:
+        st = repo.station_by_code(s, farm_id, station)
+        return ingest_readings(s, st, rows, now or max(r.observed_at for r in rows) + timedelta(hours=1))
+
+
+def scout_stage(db, block_code: str, stage: str, at: datetime, progress: float = 0.0) -> None:
+    from sqlalchemy import select
+
+    from budline.db.models import BlockRow, StageObservationRow
+
+    with db.transaction() as s:
+        pk = s.scalar(select(BlockRow.id).where(BlockRow.code == block_code))
+        s.add(StageObservationRow(block_id=pk, stage=stage, progress=progress, observed_at=at, source="scout"))

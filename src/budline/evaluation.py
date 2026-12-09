@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -13,7 +14,8 @@ from budline.db.models import (
     EquipmentRunRow,
     StationDayRow,
 )
-from budline.engine import Assessment, Block, EvaluationContext, StageState, evaluate_block
+from budline.engine import Assessment, Block, EquipmentRules, EvaluationContext, StageState, evaluate_block
+from budline.forecast import Projection
 from budline.operations import latest_observation
 from budline.phenology import DEFAULT_TABLES, TableRegistry
 from budline.phenology.estimate import anchored_estimate, chill_biofix, spec_for
@@ -109,6 +111,43 @@ def _store(session: Session, pk: int, a: Assessment, stage: StageState, now: dat
     return row
 
 
+def assess_snapshot(
+    session: Session,
+    snap: FarmSnapshot,
+    now: datetime,
+    running: Mapping[str, Mapping[str, datetime]],
+    registry: TableRegistry = DEFAULT_TABLES,
+    settings: Settings | None = None,
+    stages: Mapping[str, StageState] | None = None,
+    external: Projection | None = None,
+    rules: EquipmentRules | None = None,
+    project: bool | None = None,
+) -> list[tuple[str, Assessment, StageState]]:
+    """Run the engine over every block in a snapshot without storing anything.
+
+    running maps block code to that block's running equipment. stages, when
+    given, skips the per-block stage lookup (replays reuse one per night).
+    project forces the overnight projection on or off; by default it runs
+    only while the snapshot's night is under way.
+    """
+    settings = settings or Settings()
+    tz = ZoneInfo(snap.farm.timezone)
+    in_night = snap.night.contains(now) if project is None else project
+    sunrise = latest_sunrise(snap.night, now, snap.farm.lat, snap.farm.lon)
+    out = []
+    for code, block in sorted(snap.blocks.items()):
+        stage = (stages or {}).get(code) or current_stage(
+            session, snap.block_pks[code], block, registry, now, tz, primary_station_pk(snap, block)
+        )
+        ctx = EvaluationContext.from_settings(
+            settings, now, sunrise=sunrise, running=running.get(code, {}), registry=registry,
+            sensor_heights=snap.heights, elevations=snap.elevations, rules=rules or EquipmentRules(),
+        )
+        projection = block_projection(block, snap, external) if in_night else None
+        out.append((code, evaluate_block(block, stage, snap.stations, ctx, projection), stage))
+    return out
+
+
 def evaluate_farm(
     session: Session,
     farm_id: int,
@@ -116,22 +155,10 @@ def evaluate_farm(
     registry: TableRegistry = DEFAULT_TABLES,
     settings: Settings | None = None,
 ) -> list[tuple[Assessment, AssessmentRow]]:
-    settings = settings or Settings()
     snap = FarmSnapshot.load(session, farm_id, now)
-    in_night = snap.night.contains(now)
-    sunrise = latest_sunrise(snap.night, now, snap.farm.lat, snap.farm.lon)
-    external = external_projection(session, farm_id, snap.night, now) if in_night else None
-    out = []
-    for code, block in sorted(snap.blocks.items()):
-        pk = snap.block_pks[code]
-        primary = primary_station_pk(snap, block)
-        stage = current_stage(session, pk, block, registry, now, ZoneInfo(snap.farm.timezone), primary)
-        ctx = EvaluationContext.from_settings(
-            settings, now, sunrise=sunrise, running=running_equipment(session, pk), registry=registry,
-            sensor_heights=snap.heights, elevations=snap.elevations,
-        )
-        projection = block_projection(block, snap, external) if in_night else None
-        a = evaluate_block(block, stage, snap.stations, ctx, projection)
-        out.append((a, _store(session, pk, a, stage, now)))
+    external = external_projection(session, farm_id, snap.night, now) if snap.night.contains(now) else None
+    running = {code: running_equipment(session, pk) for code, pk in snap.block_pks.items()}
+    results = assess_snapshot(session, snap, now, running, registry, settings, external=external)
+    out = [(a, _store(session, snap.block_pks[code], a, stage, now)) for code, a, stage in results]
     session.flush()
     return out
