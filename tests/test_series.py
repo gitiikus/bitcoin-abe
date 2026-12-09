@@ -52,10 +52,11 @@ def test_nearest(series):
 
 def test_values_and_extreme(series):
     assert [v for _, v in series.values("air_temp_c")] == [3.0, 2.0, 1.0, 0.5]
-    t, v = series.extreme("air_temp_c")
+    t, v = series.lowest("air_temp_c")
     assert (t.minute, v) == (45, 0.5)
-    assert series.extreme("air_temp_c", max)[1] == 3.0
-    assert series.extreme("battery_v") is None
+    assert series.highest("air_temp_c") == (T0, 3.0)
+    assert series.lowest("battery_v") is None
+    assert series.highest("battery_v") is None
     with pytest.raises(ValueError):
         series.values("soil_temp")
 

@@ -130,6 +130,7 @@ def test_plan_water_fits_by_priority():
     assert plan.zones == ("b", "c")
     assert plan.shortfall_zones == ("a",)
     assert plan.demand_m3_h == pytest.approx(120)
+    assert plan.source("pond").hours_available == pytest.approx(10)
     assert not plan.feasible
 
 
@@ -138,6 +139,30 @@ def test_plan_water_all_fit():
     plan = sp.plan_water([zone(zone_id="a"), zone(zone_id="b")], pond, NOW, NOW + timedelta(hours=6))
     assert plan.feasible
     assert plan.zones == ("a", "b")
+    assert plan.hours_needed == 6
+
+
+def test_plan_water_splits_by_source():
+    zones = [zone(zone_id="a", area_ha=3), zone(zone_id="b", area_ha=3), zone(zone_id="c", area_ha=1)]
+    pond = WaterSource("pond", pump_m3_h=100)
+    well = WaterSource("well", pump_m3_h=100)
+    plan = sp.plan_water(
+        zones, [pond, well], NOW, NOW + timedelta(hours=8), zone_sources={"a": "pond", "b": "pond", "c": "well"}
+    )
+    assert plan.source("pond").zones == ("a",)
+    assert plan.source("well").zones == ("c",)
+    assert plan.shortfall_zones == ("b",)
+    assert plan.source("lake") is None
+
+
+def test_plan_water_flags_unmapped_zones():
+    zones = [zone(zone_id="a"), zone(zone_id="x")]
+    plan = sp.plan_water(
+        zones, [WaterSource("p", 500), WaterSource("q", 500)], NOW, NOW + timedelta(hours=4), zone_sources={"a": "p"}
+    )
+    assert plan.unsourced_zones == ("x",)
+    assert plan.zones == ("a",)
+    assert not plan.feasible
 
 
 def test_plan_water_bad_window():

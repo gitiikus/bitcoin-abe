@@ -23,6 +23,7 @@ class EvaluationContext:
     bands: RiskBands = field(default_factory=RiskBands)
     stale_after: timedelta = timedelta(minutes=20)
     damage_lookback: timedelta = timedelta(hours=6)
+    sensor_heights: Mapping[str, tuple[float, float]] = field(default_factory=dict)
 
     @classmethod
     def from_settings(cls, settings, now: datetime, **kw) -> EvaluationContext:
@@ -89,6 +90,7 @@ def estimate_canopy(
     stations: Mapping[str, Series],
     now: datetime,
     stale_after: timedelta = timedelta(minutes=20),
+    sensor_heights: Mapping[str, tuple[float, float]] | None = None,
 ) -> CanopyEstimate:
     """Blend linked stations into one canopy picture.
 
@@ -113,7 +115,8 @@ def estimate_canopy(
         humid = _fresh(series, "dew_point_c", cutoff) or _fresh(series, "rh_pct", cutoff)
         dew.add(humid.resolved_dew_point() if humid else None, link.weight)
         upper = _fresh(series, "upper_temp_c", cutoff)
-        prof = profile_from_reading(upper) if upper else None
+        heights = (sensor_heights or {}).get(link.station_id, (1.5, 10.0))
+        prof = profile_from_reading(upper, *heights) if upper else None
         if prof is not None:
             inversions.append(prof.strength())
         wind = _fresh(series, "wind_speed_mps", cutoff)
@@ -160,7 +163,7 @@ def evaluate_block(
     projection: Projection | None = None,
 ) -> Assessment:
     threshold = block.threshold(ctx.registry, stage)
-    canopy = estimate_canopy(block, stations, ctx.now, ctx.stale_after)
+    canopy = estimate_canopy(block, stations, ctx.now, ctx.stale_after, ctx.sensor_heights)
     notes: list[str] = []
     if canopy.stale:
         notes.append(f"stale or missing stations: {', '.join(canopy.stale)}")

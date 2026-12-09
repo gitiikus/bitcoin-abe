@@ -5,10 +5,8 @@ import pytest
 from budline.numeric import (
     NoBracket,
     bisect,
-    clamp,
     expand_bracket,
     least_squares,
-    linear_interp,
     multiple_regression,
     solve_linear,
 )
@@ -41,19 +39,6 @@ def test_expand_bracket_high_side():
 def test_expand_bracket_gives_up():
     with pytest.raises(NoBracket):
         expand_bracket(lambda x: 1.0, 0, 1, step=1, limit=-5)
-
-
-def test_linear_interp():
-    xs, ys = [0, 10, 20], [0, 100, 50]
-    assert linear_interp(5, xs, ys) == 50
-    assert linear_interp(15, xs, ys) == 75
-    assert linear_interp(-3, xs, ys) == 0
-    assert linear_interp(99, xs, ys) == 50
-
-
-def test_linear_interp_bad_input():
-    with pytest.raises(ValueError):
-        linear_interp(1, [1, 2], [1])
 
 
 def test_least_squares_exact_line():
@@ -104,9 +89,3 @@ def test_least_squares_degenerate():
         least_squares([1, 1, 1], [1, 2, 3])
     with pytest.raises(ValueError):
         least_squares([1], [1])
-
-
-def test_clamp():
-    assert clamp(5, 0, 3) == 3
-    assert clamp(-5, 0, 3) == 0
-    assert clamp(1.5, 0, 3) == 1.5

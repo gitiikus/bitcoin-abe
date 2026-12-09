@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from budline.numeric import least_squares, multiple_regression
+from budline.solar import Night
 from budline.stations.readings import Reading
 from budline.stations.series import Series
 
@@ -46,8 +47,7 @@ class Projection:
 
 @dataclass
 class OvernightForecast:
-    sunset: datetime
-    sunrise: datetime
+    night: Night
     projections: list[Projection] = field(default_factory=list)
 
     @property
@@ -124,12 +124,11 @@ def fit_cooling_curve(
 
 def curve_projection(
     curve: CoolingCurve,
-    sunset: datetime,
-    sunrise: datetime,
+    night: Night,
     dew_point_c: float | None = None,
     latent_damping: float = 0.5,
 ) -> Projection:
-    night_hours = (sunrise - sunset).total_seconds() / 3600.0
+    night_hours = night.hours
     raw = curve.at(night_hours)
     notes: list[str] = []
     if curve.k <= 0:
@@ -148,23 +147,20 @@ def curve_projection(
 
 
 def forecast_night(
-    sunset: datetime,
-    sunrise: datetime,
+    night: Night,
     readings: Sequence[Reading],
     formula: SiteFormula | None = None,
     smooth: timedelta | None = None,
 ) -> OvernightForecast:
-    if sunrise <= sunset:
-        raise ValueError("sunrise must follow sunset")
-    out = OvernightForecast(sunset, sunrise)
-    series = Series(readings)
-    at_sunset = series.nearest(sunset, timedelta(minutes=45), field="air_temp_c")
+    out = OvernightForecast(night)
+    series = readings if isinstance(readings, Series) else Series(readings)
+    at_sunset = series.nearest(night.sunset, timedelta(minutes=45), field="air_temp_c")
     dew = at_sunset.resolved_dew_point() if at_sunset else None
     if formula is not None and at_sunset is not None and dew is not None:
         out.projections.append(site_projection(formula, at_sunset.air_temp_c, dew))
     try:
-        curve = fit_cooling_curve(series, sunset, smooth=smooth)
+        curve = fit_cooling_curve(series.window(night.sunset, night.sunrise), night.sunset, smooth=smooth)
     except ValueError:
         return out
-    out.projections.append(curve_projection(curve, sunset, sunrise, dew))
+    out.projections.append(curve_projection(curve, night, dew))
     return out

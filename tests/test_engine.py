@@ -193,3 +193,17 @@ def test_canopy_ignores_stale_humidity():
         ]
     )
     assert estimate_canopy(make_block(), {"st-a": rs}, NOW).dew_point_c is None
+
+
+def test_inversion_respects_station_sensor_heights():
+    rs = trailing_series("st-a", [0.0, 0.0], upper_delta=2.0)
+    default = estimate_canopy(make_block(), {"st-a": rs}, NOW)
+    tall = estimate_canopy(make_block(), {"st-a": rs}, NOW, sensor_heights={"st-a": (1.5, 15.0)})
+    assert default.inversion_c == pytest.approx(2.0)
+    assert tall.inversion_c < default.inversion_c
+
+
+def test_series_minutes_at_or_below():
+    s = trailing_series("x", [0.0, -2.5, None, -2.6])
+    assert s.minutes_at_or_below("air_temp_c", -2.2) == 20
+    assert s.minutes_at_or_below("air_temp_c", -3.0) == 0

@@ -163,45 +163,89 @@ def decide(
 
 
 @dataclass(frozen=True, slots=True)
-class WaterPlan:
+class SourcePlan:
+    source_id: str
     zones: tuple[str, ...]
     demand_m3_h: float
-    hours_needed: float
     hours_available: float
+
+
+@dataclass(frozen=True, slots=True)
+class WaterPlan:
+    hours_needed: float
+    sources: tuple[SourcePlan, ...]
     shortfall_zones: tuple[str, ...]
+    unsourced_zones: tuple[str, ...] = ()
+
+    @property
+    def zones(self) -> tuple[str, ...]:
+        return tuple(z for sp in self.sources for z in sp.zones)
+
+    @property
+    def demand_m3_h(self) -> float:
+        return sum(sp.demand_m3_h for sp in self.sources)
 
     @property
     def feasible(self) -> bool:
-        return not self.shortfall_zones and self.hours_available >= self.hours_needed
+        return not self.shortfall_zones and not self.unsourced_zones
+
+    def source(self, source_id: str) -> SourcePlan | None:
+        return next((sp for sp in self.sources if sp.source_id == source_id), None)
+
+
+def _fill(zones: list[SprinklerZone], source: WaterSource, hours: float) -> tuple[SourcePlan, list[str]]:
+    chosen: list[str] = []
+    short: list[str] = []
+    demand = 0.0
+    for z in zones:
+        trial = demand + z.flow_m3_h
+        if source.hours_available(trial) >= hours:
+            chosen.append(z.zone_id)
+            demand = trial
+        else:
+            short.append(z.zone_id)
+    return SourcePlan(source.source_id, tuple(chosen), demand, source.hours_available(demand)), short
 
 
 def plan_water(
     zones: list[SprinklerZone],
-    source: WaterSource,
+    sources: WaterSource | list[WaterSource],
     start: datetime,
     stop: datetime,
     priority: list[str] | None = None,
+    zone_sources: dict[str, str] | None = None,
 ) -> WaterPlan:
-    """Fit zones onto one pump. Zones that do not fit go to the shortfall list in priority order."""
+    """Fit zones onto their pumps for the whole night, highest priority first.
+
+    With one source and no mapping every zone draws from it. With several,
+    zone_sources says which pump feeds which zone; a zone with no mapping
+    cannot be planned and is reported separately so nobody assumes it is wet.
+    """
     if stop <= start:
         raise ValueError("stop must follow start")
     hours = (stop - start).total_seconds() / 3600.0
+    pool = [sources] if isinstance(sources, WaterSource) else list(sources)
+    by_id = {s.source_id: s for s in pool}
+    mapping = dict(zone_sources or {})
+    if len(pool) == 1 and not mapping:
+        mapping = {z.zone_id: pool[0].source_id for z in zones}
+
     order = {zid: i for i, zid in enumerate(priority or [])}
     ranked = sorted(zones, key=lambda z: (order.get(z.zone_id, len(order)), z.zone_id))
-    chosen: list[SprinklerZone] = []
-    short: list[str] = []
-    demand = 0.0
+    grouped: dict[str, list[SprinklerZone]] = {sid: [] for sid in by_id}
+    unsourced: list[str] = []
     for z in ranked:
-        trial = demand + z.flow_m3_h
-        if source.hours_available(trial) >= hours:
-            chosen.append(z)
-            demand = trial
+        sid = mapping.get(z.zone_id)
+        if sid in grouped:
+            grouped[sid].append(z)
         else:
-            short.append(z.zone_id)
-    return WaterPlan(
-        tuple(z.zone_id for z in chosen),
-        demand,
-        hours,
-        source.hours_available(demand),
-        tuple(short),
-    )
+            unsourced.append(z.zone_id)
+
+    plans: list[SourcePlan] = []
+    short: list[str] = []
+    for sid, members in grouped.items():
+        plan, missed = _fill(members, by_id[sid], hours)
+        plans.append(plan)
+        short.extend(missed)
+    short.sort(key=lambda zid: (order.get(zid, len(order)), zid))
+    return WaterPlan(hours, tuple(plans), tuple(short), tuple(unsourced))

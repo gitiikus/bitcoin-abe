@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 
 OFFICIAL_ZENITH = 90.833
 CIVIL_ZENITH = 96.0
@@ -92,14 +92,42 @@ def sun_times(day: date, lat: float, lon: float, zenith: float = OFFICIAL_ZENITH
     )
 
 
-def frost_night(evening: date, lat: float, lon: float) -> tuple[datetime, datetime]:
-    """Sunset on the given evening and sunrise the morning after, both UTC."""
+@dataclass(frozen=True, slots=True)
+class Night:
+    """One frost night: sunset on the evening date to sunrise the next morning, UTC."""
+
+    evening: date
+    sunset: datetime
+    sunrise: datetime
+
+    def __post_init__(self) -> None:
+        if self.sunrise <= self.sunset:
+            raise ValueError("sunrise must follow sunset")
+
+    @property
+    def hours(self) -> float:
+        return (self.sunrise - self.sunset).total_seconds() / 3600.0
+
+    def contains(self, moment: datetime) -> bool:
+        return self.sunset <= moment <= self.sunrise
+
+    def hours_since_sunset(self, moment: datetime) -> float:
+        return (moment - self.sunset).total_seconds() / 3600.0
+
+
+def frost_night(evening: date, lat: float, lon: float) -> Night:
     tonight = sun_times(evening, lat, lon)
     tomorrow = sun_times(evening + timedelta(days=1), lat, lon)
     if tonight.sunset is None or tomorrow.sunrise is None:
         raise ValueError(f"no sunset/sunrise pair at latitude {lat} on {evening}")
-    sunset = tonight.sunset
     sunrise = tomorrow.sunrise
-    if sunrise <= sunset:
+    if sunrise <= tonight.sunset:
         sunrise += timedelta(days=1)
-    return sunset, sunrise
+    return Night(evening, tonight.sunset, sunrise)
+
+
+def night_for(moment: datetime, lat: float, lon: float, tz: tzinfo) -> Night:
+    """The frost night a timestamp belongs to. Anything before local noon counts toward the previous evening."""
+    local = moment.astimezone(tz)
+    evening = local.date() if local.hour >= 12 else local.date() - timedelta(days=1)
+    return frost_night(evening, lat, lon)

@@ -60,23 +60,6 @@ def expand_bracket(
                 raise NoBracket("bracket expansion hit limit")
 
 
-def linear_interp(x: float, xs: Sequence[float], ys: Sequence[float]) -> float:
-    if len(xs) != len(ys) or not xs:
-        raise ValueError("xs and ys must be the same non-zero length")
-    if x <= xs[0]:
-        return ys[0]
-    if x >= xs[-1]:
-        return ys[-1]
-    for i in range(1, len(xs)):
-        if x <= xs[i]:
-            x0, x1 = xs[i - 1], xs[i]
-            y0, y1 = ys[i - 1], ys[i]
-            if x1 == x0:
-                return y1
-            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
-    return ys[-1]
-
-
 @dataclass(frozen=True, slots=True)
 class LinearFit:
     slope: float
@@ -143,7 +126,3 @@ def multiple_regression(rows: Sequence[Sequence[float]], ys: Sequence[float]) ->
     resid = [y - math.fsum(c * v for c, v in zip(coef, d, strict=True)) for d, y in zip(design, ys, strict=True)]
     sd = math.sqrt(math.fsum(e * e for e in resid) / (len(ys) - k))
     return coef, sd
-
-
-def clamp(value: float, lo: float, hi: float) -> float:
-    return max(lo, min(hi, value))

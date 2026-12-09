@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from budline.solar import CIVIL_ZENITH, frost_night, sun_times
+from budline.solar import CIVIL_ZENITH, frost_night, night_for, sun_times
 
 WENATCHEE = (47.42, -120.31)
 
@@ -57,10 +57,12 @@ def test_bad_coordinates():
 
 
 def test_frost_night_spans_midnight():
-    sunset, sunrise = frost_night(date(2025, 4, 12), *WENATCHEE)
-    assert sunrise > sunset
-    length = sunrise - sunset
-    assert timedelta(hours=10) < length < timedelta(hours=11)
+    night = frost_night(date(2025, 4, 12), *WENATCHEE)
+    assert night.sunrise > night.sunset
+    assert 10 < night.hours < 11
+    assert night.contains(night.sunset + timedelta(hours=3))
+    assert not night.contains(night.sunrise + timedelta(minutes=1))
+    assert night.hours_since_sunset(night.sunset + timedelta(minutes=90)) == 1.5
 
 
 def test_frost_night_length_from_sun_times():
@@ -79,3 +81,17 @@ def test_southern_hemisphere_orchard():
     # Central Otago, apricot country
     st = sun_times(date(2025, 9, 20), -45.25, 169.38)
     assert st.sunrise < st.sunset
+
+
+@pytest.mark.parametrize(
+    ("utc", "evening"),
+    [
+        (datetime(2025, 4, 13, 10, 0, tzinfo=UTC), date(2025, 4, 12)),
+        (datetime(2025, 4, 13, 5, 0, tzinfo=UTC), date(2025, 4, 12)),
+        (datetime(2025, 4, 13, 22, 0, tzinfo=UTC), date(2025, 4, 13)),
+    ],
+)
+def test_night_for_local_noon_split(utc, evening):
+    from zoneinfo import ZoneInfo
+
+    assert night_for(utc, *WENATCHEE, ZoneInfo("America/Los_Angeles")).evening == evening

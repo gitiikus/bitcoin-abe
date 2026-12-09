@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import IntEnum
 
 from budline.phenology import StageThreshold
@@ -38,16 +38,7 @@ class RiskCall:
 
 
 def minutes_below(series: Series, threshold_c: float, offset_c: float, since: datetime) -> int:
-    """Longest unbroken stretch at or under threshold, in minutes, ending at the latest reading."""
-    vals = [(t, v + offset_c) for t, v in series.since(since).values("air_temp_c")]
-    if not vals or vals[-1][1] > threshold_c:
-        return 0
-    start = vals[-1][0]
-    for t, v in reversed(vals):
-        if v > threshold_c:
-            break
-        start = t
-    return int((vals[-1][0] - start) / timedelta(minutes=1))
+    return series.since(since).minutes_at_or_below("air_temp_c", threshold_c, offset_c)
 
 
 def classify_risk(

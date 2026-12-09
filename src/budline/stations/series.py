@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import bisect
 import math
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import datetime, timedelta
 
 from budline.stations.fields import MEASURED_FIELDS
@@ -64,12 +64,25 @@ class Series(Sequence[Reading]):
         _check_field(field)
         return [(r.observed_at, getattr(r, field)) for r in self._items if getattr(r, field) is not None]
 
-    def extreme(self, field: str, pick: Callable[[Iterable[float]], float] = min) -> tuple[datetime, float] | None:
+    def lowest(self, field: str) -> tuple[datetime, float] | None:
         vals = self.values(field)
-        if not vals:
-            return None
-        target = pick(v for _, v in vals)
-        return next((t, v) for t, v in vals if v == target)
+        return min(vals, key=lambda tv: tv[1]) if vals else None
+
+    def highest(self, field: str) -> tuple[datetime, float] | None:
+        vals = self.values(field)
+        return max(vals, key=lambda tv: tv[1]) if vals else None
+
+    def minutes_at_or_below(self, field: str, threshold: float, offset: float = 0.0) -> int:
+        """Length of the unbroken stretch at or under threshold that ends at the newest value."""
+        vals = [(t, v + offset) for t, v in self.values(field)]
+        if not vals or vals[-1][1] > threshold:
+            return 0
+        start = vals[-1][0]
+        for t, v in reversed(vals):
+            if v > threshold:
+                break
+            start = t
+        return int((vals[-1][0] - start) / timedelta(minutes=1))
 
     def gaps(self, longer_than: timedelta) -> list[tuple[datetime, datetime]]:
         return [(a, b) for a, b in zip(self._times, self._times[1:], strict=False) if b - a > longer_than]
