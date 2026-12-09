@@ -4,6 +4,7 @@ import pytest
 
 from budline.auth import (
     Action,
+    Device,
     Forbidden,
     Grant,
     Principal,
@@ -102,12 +103,20 @@ def test_admin_everywhere_but_still_scoped():
 
 
 def test_station_principal_only_pushes_own_readings():
-    p = Principal("station:nw", station=(1, "nw"))
+    p = Principal("station:nw", device=Device("station", 1, "nw"))
     assert p.can(Action.PUSH_READINGS, 1, station="nw")
     assert not p.can(Action.PUSH_READINGS, 1, station="hilltop")
     assert not p.can(Action.PUSH_READINGS, 2, station="nw")
     assert not p.can(Action.VIEW, 1)
+    assert not p.can(Action.PUSH_TELEMETRY, 1, station="nw")
     assert p.farms() == set()
+
+
+def test_controller_principal_only_pushes_own_telemetry():
+    p = Principal("controller:wm3", device=Device("controller", 1, "wm3"))
+    assert p.can(Action.PUSH_TELEMETRY, 1, station="wm3")
+    assert not p.can(Action.PUSH_TELEMETRY, 1, station="wm4")
+    assert not p.can(Action.PUSH_READINGS, 1, station="wm3")
 
 
 def test_require_raises():
@@ -180,6 +189,8 @@ def test_token_owner_validation(db, seeded):
     with db.transaction() as s:
         with pytest.raises(ValueError):
             tokens.issue(s, PEPPER, "x", [], user_id=1, station_id=1)
+        with pytest.raises(ValueError):
+            tokens.issue(s, PEPPER, "x", [], station_id=1, equipment_id=1)
         with pytest.raises(ValueError):
             tokens.issue(s, PEPPER, "x", [])
 

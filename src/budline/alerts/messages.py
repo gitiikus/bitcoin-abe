@@ -44,6 +44,10 @@ PHRASES = {
         "ack": "reply ACK {id}",
         "clear": "CLEAR",
         "status": {"offline": "offline", "stale": "stale", "low_battery": "low battery"},
+        "fuel": "fuel {p}%",
+        "engine": "engine {t}",
+        "fault": "fault {f}",
+        "quiet_controller": "no report for {m} min while running",
     },
     "es": {
         "canopy": "copa {t}",
@@ -56,6 +60,10 @@ PHRASES = {
         "ack": "responda ACK {id}",
         "clear": "SIN RIESGO",
         "status": {"offline": "fuera de línea", "stale": "datos atrasados", "low_battery": "batería baja"},
+        "fuel": "combustible {p}%",
+        "engine": "motor {t}",
+        "fault": "falla {f}",
+        "quiet_controller": "sin reporte hace {m} min y encendido",
     },
 }
 
@@ -89,6 +97,16 @@ def station_facts(h: StationHealth) -> dict[str, Any]:
 def summary(kind: str, facts: Mapping[str, Any], fmt: Formatter = CELSIUS, lang: str = "en") -> str:
     p = PHRASES[supported(lang)]
     parts: list[str] = []
+    if kind == "equipment":
+        if facts.get("fault"):
+            parts.append(p["fault"].format(f=facts["fault"]))
+        if facts.get("fuel_pct") is not None:
+            parts.append(p["fuel"].format(p=f"{facts['fuel_pct']:.0f}"))
+        if facts.get("engine_temp_c") is not None:
+            parts.append(p["engine"].format(t=fmt.temp(facts["engine_temp_c"])))
+        if facts.get("silent_min") is not None:
+            parts.append(p["quiet_controller"].format(m=facts["silent_min"]))
+        return "; ".join(parts)
     if kind == "station":
         parts.append(p["status"].get(facts.get("status"), facts.get("status", "")))
         if facts.get("minutes_silent") is not None:

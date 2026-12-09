@@ -7,22 +7,20 @@ from budline.alerts import AlertKind, Signal, reconcile
 from budline.alerts.channels import DeliveryFailed, Recorder, SmsGateway, transports_from_settings
 from budline.alerts.sender import QuietHours, SendPolicy, handle_inbound_sms, send_due
 from budline.config import Settings
-from budline.db.models import AlertRow, ContactRow, DeliveryRow, FarmRow
+from budline.db.models import AlertRow, DeliveryRow
 from budline.engine import RiskLevel
 from budline.jobs import Worker, enqueue
 from budline.jobs.handlers import SEND_DELIVERIES, build_registry
+from tests.factories import farm_with_contacts
 
 T0 = datetime(2025, 4, 13, 9, 0, tzinfo=UTC)
 
 
 @pytest.fixture
 def farm(db):
-    with db.transaction() as s:
-        f = FarmRow(name="F", lat=47, lon=-120, timezone="America/Los_Angeles")
-        s.add(f)
-        s.flush()
-        s.add(ContactRow(farm_id=f.id, name="Ana", phone="+1 (509) 555-0101", email="ana@example.org"))
-        return f.id
+    return farm_with_contacts(
+        db, dict(name="Ana", phone="+1 (509) 555-0101", email="ana@example.org"), timezone="America/Los_Angeles"
+    )
 
 
 def open_alert(db, farm, level=RiskLevel.WARNING, at=T0):

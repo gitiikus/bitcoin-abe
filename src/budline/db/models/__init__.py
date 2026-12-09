@@ -19,6 +19,7 @@ from budline.db.models.observations import (
     ReadingRow,
     StationDayRow,
 )
+from budline.db.models.telemetry import TelemetryRow
 
 __all__ = [
     "AlertRow",
@@ -42,6 +43,7 @@ __all__ = [
     "StageObservationRow",
     "StationDayRow",
     "StationRow",
+    "TelemetryRow",
     "UserRow",
     "UtcDateTime",
     "utcnow",

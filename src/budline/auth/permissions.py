@@ -6,7 +6,7 @@ from enum import IntEnum, StrEnum
 
 from sqlalchemy.orm import Session
 
-from budline.db.models import ApiTokenRow, StationRow, UserRow
+from budline.db.models import ApiTokenRow, BlockRow, EquipmentRow, StationRow, UserRow
 
 
 class Role(IntEnum):
@@ -35,6 +35,7 @@ class Action(StrEnum):
     SYNC_FARM = "sync_farm"
     MANAGE_MEMBERS = "manage_members"
     MANAGE_TOKENS = "manage_tokens"
+    PUSH_TELEMETRY = "push_telemetry"
 
 
 MIN_ROLE: dict[Action, Role] = {
@@ -49,6 +50,7 @@ MIN_ROLE: dict[Action, Role] = {
     Action.SYNC_FARM: Role.MANAGER,
     Action.MANAGE_MEMBERS: Role.OWNER,
     Action.MANAGE_TOKENS: Role.OWNER,
+    Action.PUSH_TELEMETRY: Role.MANAGER,
 }
 
 BLOCK_SCOPED = frozenset({Action.VIEW, Action.ACK_ALERT, Action.RUN_EQUIPMENT, Action.RECORD_STAGE})
@@ -67,6 +69,20 @@ class Grant:
         return not self.blocks or block is None or block in self.blocks
 
 
+@dataclass(frozen=True, slots=True)
+class Device:
+    """A logger or controller acting on its own behalf. It may push data for itself and nothing else."""
+
+    kind: str
+    farm_id: int
+    code: str
+
+    ACTIONS = {"station": Action.PUSH_READINGS, "controller": Action.PUSH_TELEMETRY}
+
+    def allows(self, action: Action, farm_id: int, code: str | None) -> bool:
+        return self.ACTIONS.get(self.kind) is action and farm_id == self.farm_id and code in (None, self.code)
+
+
 @dataclass(frozen=True)
 class Principal:
     label: str
@@ -74,14 +90,14 @@ class Principal:
     is_admin: bool = False
     grants: dict[int, Grant] = field(default_factory=dict)
     scopes: frozenset[str] | None = None
-    station: tuple[int, str] | None = None
+    device: Device | None = None
 
     def can(self, action: Action, farm_id: int, block: str | None = None, station: str | None = None) -> bool:
+        """station names the device a push is for: a station code or a controller id."""
         if self.scopes is not None and action.value not in self.scopes:
             return False
-        if self.station is not None:
-            st_farm, st_code = self.station
-            return action is Action.PUSH_READINGS and farm_id == st_farm and station in (None, st_code)
+        if self.device is not None:
+            return self.device.allows(action, farm_id, station)
         if self.is_admin:
             return True
         grant = self.grants.get(farm_id)
@@ -98,7 +114,7 @@ class Principal:
 
     def farms(self) -> set[int] | None:
         """Farm ids this principal can view; None means every farm. Station tokens view nothing."""
-        if self.station is not None:
+        if self.device is not None:
             return set()
         if self.is_admin:
             return None
@@ -125,7 +141,13 @@ def principal_for_token(session: Session, token: ApiTokenRow) -> Principal | Non
         st = session.get(StationRow, token.station_id)
         if st is None or not st.active:
             return None
-        return Principal(label=f"station:{st.code}", station=(st.farm_id, st.code), scopes=None)
+        return Principal(label=f"station:{st.code}", device=Device("station", st.farm_id, st.code))
+    if token.equipment_id is not None:
+        eq = session.get(EquipmentRow, token.equipment_id)
+        if eq is None or eq.retired_at is not None or not eq.controller_id:
+            return None
+        farm_id = session.get(BlockRow, eq.block_id).farm_id
+        return Principal(label=f"controller:{eq.controller_id}", device=Device("controller", farm_id, eq.controller_id))
     user = session.get(UserRow, token.user_id)
     if user is None or not user.active:
         return None

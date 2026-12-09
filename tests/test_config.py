@@ -176,3 +176,16 @@ def test_forecast_url_in_farm_file():
     assert farm.forecast_url.endswith("50,73")
     with pytest.raises(FarmFileError, match="forecast_url"):
         parse_farm({"farm": {"name": "T", "lat": 46.0, "lon": -120.0, "forecast_url": "ftp://x"}})
+
+
+def test_controller_ids_must_be_unique():
+    blocks = [
+        {"id": b, "name": b, "crop": "apple", "area_ha": 1, "wind_machines": [{"id": f"w{b}", "controller_id": "C-1"}]}
+        for b in ("a", "b")
+    ]
+    with pytest.raises(FarmFileError, match="duplicate controller"):
+        parse_farm(base_farm(blocks=blocks))
+
+
+def test_controller_ids_reach_the_farm(hillside_farm):
+    assert hillside_farm.controllers == {"wm-3": "FT-2231"}

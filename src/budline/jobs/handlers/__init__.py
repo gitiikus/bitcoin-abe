@@ -4,8 +4,15 @@ from datetime import timedelta
 
 from budline.alerts.channels import Transport
 from budline.alerts.sender import SendPolicy
-from budline.jobs.handlers.alerting import make_sender, run_escalations, run_evaluate_farm, run_station_check
+from budline.jobs.handlers.alerting import (
+    make_sender,
+    run_equipment_check,
+    run_escalations,
+    run_evaluate_farm,
+    run_station_check,
+)
 from budline.jobs.handlers.common import (
+    EQUIPMENT_CHECK,
     ESCALATE,
     EVALUATE_FARM,
     FETCH_FORECAST,
@@ -35,6 +42,7 @@ def build_registry(transports: dict[str, Transport] | None = None, send_policy: 
     reg.register(ROLLUP_DAYS)(run_rollup_days)
     reg.register(FETCH_FORECAST)(run_fetch_forecast)
     reg.register(NIGHT_DIGEST)(run_night_digest)
+    reg.register(EQUIPMENT_CHECK)(run_equipment_check)
     return reg
 
 
@@ -44,6 +52,7 @@ def run_purge_jobs(ctx: JobContext) -> dict:
 
 
 __all__ = [
+    "EQUIPMENT_CHECK",
     "ESCALATE",
     "EVALUATE_FARM",
     "FETCH_FORECAST",

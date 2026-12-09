@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from budline.db.models import FarmRow, ScheduleStateRow
 from budline.jobs import queue
 from budline.jobs.handlers import (
+    EQUIPMENT_CHECK,
     ESCALATE,
     EVALUATE_FARM,
     FETCH_FORECAST,
@@ -57,6 +58,7 @@ class Task:
 DEFAULT_TASKS: tuple[Task, ...] = (
     Task("evaluate", EVALUATE_FARM, timedelta(minutes=5), timedelta(minutes=30), priority=50),
     Task("stations", STATION_CHECK, timedelta(minutes=10), timedelta(hours=1)),
+    Task("equipment", EQUIPMENT_CHECK, timedelta(minutes=5), timedelta(minutes=30), priority=40, season_only=True),
     Task("escalate", ESCALATE, timedelta(minutes=2), timedelta(minutes=10), priority=20),
     Task("send", SEND_DELIVERIES, timedelta(minutes=1), timedelta(minutes=5), priority=10, per_farm=False),
     Task("purge", PURGE_JOBS, None, None, per_farm=False, daily_at=time(11, 0)),

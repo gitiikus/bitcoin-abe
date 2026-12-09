@@ -125,7 +125,7 @@ def _sync_blocks(session, farm_id: int, farm: Farm, stations, report: SyncReport
             archived=False,
         )
         _sync_links(br, block, stations, report)
-        _sync_equipment(br, block, farm.zone_sources, report, now)
+        _sync_equipment(br, block, farm, report, now)
     for code, br in blocks.items():
         if code not in farm.blocks and not br.archived:
             br.archived = True
@@ -148,7 +148,7 @@ def _sync_links(br: BlockRow, block: Block, stations: dict[str, StationRow], rep
             _assign(lk, report, f"link:{br.code}/{code}", weight=link.weight, offset_c=link.offset_c)
 
 
-def _sync_equipment(br: BlockRow, block: Block, zone_sources: dict[str, str], report: SyncReport, now) -> None:
+def _sync_equipment(br: BlockRow, block: Block, farm: Farm, report: SyncReport, now) -> None:
     items = [*block.wind_machines, *block.sprinkler_zones, *block.heaters]
     wanted = {codec.code_of(i): i for i in items}
     current = {e.code: e for e in br.equipment}
@@ -168,7 +168,8 @@ def _sync_equipment(br: BlockRow, block: Block, zone_sources: dict[str, str], re
             f"equipment:{code}",
             kind=codec.kind_of(item),
             spec=codec.to_spec(item),
-            water_source=zone_sources.get(code),
+            water_source=farm.zone_sources.get(code),
+            controller_id=farm.controllers.get(code),
             retired_at=None,
         )
 

@@ -11,7 +11,8 @@ from budline.api.routers.common import farm_for
 from budline.api.schemas import AuditOut, ContactIn, ContactOut, IssuedTokenOut, MemberIn, MemberOut
 from budline.auth import Action
 from budline.auth import tokens as token_store
-from budline.db.models import ApiTokenRow, ContactRow, MembershipRow, StationRow
+from budline.db.models import ApiTokenRow, BlockRow, ContactRow, EquipmentRow, MembershipRow, StationRow
+from budline.telemetry import equipment_for_controller
 
 router = APIRouter(prefix="/farms/{farm_id}", tags=["admin"])
 
@@ -110,6 +111,21 @@ def station_token(farm_id: int, code: str, request: Request, session: SessionDep
     return IssuedTokenOut(id=issued.row.id, label=issued.row.label, token=issued.plaintext)
 
 
+@router.post("/controllers/{controller_id}/token", response_model=IssuedTokenOut, status_code=status.HTTP_201_CREATED)
+def controller_token(
+    farm_id: int, controller_id: str, request: Request, session: SessionDep, principal: PrincipalDep, now: NowDep
+):
+    farm_for(session, principal, farm_id, Action.MANAGE_TOKENS)
+    eq = equipment_for_controller(session, controller_id)
+    if eq is None or session.get(BlockRow, eq.block_id).farm_id != farm_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "controller not found")
+    issued = token_store.issue_controller_token(session, request.app.state.settings.secret_key, controller_id)
+    audit.record(
+        session, now, principal.label, "token.issue", f"controller:{controller_id}", farm_id, token_id=issued.row.id
+    )
+    return IssuedTokenOut(id=issued.row.id, label=issued.row.label, token=issued.plaintext)
+
+
 @router.delete("/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT)
 def revoke_token(farm_id: int, token_id: int, session: SessionDep, principal: PrincipalDep, now: NowDep):
     farm_for(session, principal, farm_id, Action.MANAGE_TOKENS)
@@ -118,6 +134,9 @@ def revoke_token(farm_id: int, token_id: int, session: SessionDep, principal: Pr
     if row is not None and row.station_id is not None:
         st = session.get(StationRow, row.station_id)
         belongs = st is not None and st.farm_id == farm_id
+    elif row is not None and row.equipment_id is not None:
+        eq = session.get(EquipmentRow, row.equipment_id)
+        belongs = eq is not None and session.get(BlockRow, eq.block_id).farm_id == farm_id
     elif row is not None and row.user_id is not None:
         belongs = (
             session.scalar(

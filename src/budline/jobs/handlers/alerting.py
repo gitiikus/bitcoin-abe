@@ -10,6 +10,7 @@ from budline.evaluation import evaluate_farm
 from budline.jobs.handlers.common import changes, farm_of, kick_sender
 from budline.jobs.worker import JobContext
 from budline.stations.health import HealthPolicy, station_health
+from budline.telemetry import equipment_signals
 
 
 def _kick_sender(ctx: JobContext, outcomes) -> None:
@@ -37,6 +38,14 @@ def run_station_check(ctx: JobContext) -> dict:
     outcomes = reconcile(ctx.session, farm.id, station_signals(health), ctx.now, kinds=[AlertKind.STATION])
     _kick_sender(ctx, outcomes)
     return {"stations": {h.code: h.status.value for h in health}, "alerts": changes(outcomes)}
+
+
+def run_equipment_check(ctx: JobContext) -> dict:
+    farm = farm_of(ctx)
+    signals = equipment_signals(ctx.session, farm.id, ctx.now)
+    outcomes = reconcile(ctx.session, farm.id, signals, ctx.now, kinds=[AlertKind.EQUIPMENT])
+    _kick_sender(ctx, outcomes)
+    return {"flagged": sorted(s.subject for s in signals), "alerts": changes(outcomes)}
 
 
 def run_escalations(ctx: JobContext) -> dict:

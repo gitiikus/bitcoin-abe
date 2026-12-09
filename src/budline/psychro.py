@@ -30,20 +30,8 @@ def dew_point(temp_c: float, rh_pct: float) -> float:
     return MAGNUS_B * gamma / (MAGNUS_A - gamma)
 
 
-def frost_point(temp_c: float, rh_pct: float) -> float:
-    td = dew_point(temp_c, rh_pct)
-    if td >= 0.0:
-        return td
-    e = actual_vapor_pressure(temp_c, rh_pct)
-    if saturation_vapor_pressure(min(temp_c, 0.0), over_ice=True) <= e:
-        return min(temp_c, 0.0)
-    return bisect(lambda t: saturation_vapor_pressure(t, over_ice=True) - e, -80.0, temp_c, tol=1e-5)
 
 
-def relative_humidity(temp_c: float, dew_point_c: float) -> float:
-    _check_order(temp_c, dew_point_c)
-    rh = 100.0 * saturation_vapor_pressure(dew_point_c) / saturation_vapor_pressure(temp_c)
-    return min(rh, 100.0)
 
 
 def _wet_bulb_residual(temp_c: float, e_actual: float, pressure_kpa: float):

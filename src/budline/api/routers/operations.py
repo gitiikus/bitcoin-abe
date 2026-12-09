@@ -15,14 +15,8 @@ router = APIRouter(prefix="/farms/{farm_id}/blocks/{block}", tags=["operations"]
 
 
 def _run_out(code: str, run: EquipmentRunRow) -> RunOut:
-    return RunOut(
-        id=run.id,
-        equipment=code,
-        started_at=run.started_at,
-        stopped_at=run.stopped_at,
-        started_by=run.started_by,
-        stop_reason=run.stop_reason,
-    )
+    return RunOut.model_validate({**{k: getattr(run, k) for k in RunOut.model_fields if k != "equipment"},
+                                  "equipment": code})
 
 
 def _guard(session, principal, farm_id: int, block: str, action: Action) -> None:

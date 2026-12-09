@@ -9,8 +9,9 @@ from budline.alerts.channels import DeliveryFailed, Webhook, transports_from_set
 from budline.alerts.messages import Formatter, alert_text, level_word, summary, webhook_body
 from budline.api.routers.hooks import signature
 from budline.config import Settings
-from budline.db.models import ContactRow, DeliveryRow, FarmRow
+from budline.db.models import DeliveryRow
 from budline.engine import RiskLevel
+from tests.factories import farm_with_contacts
 
 T0 = datetime(2025, 4, 13, 9, 0, tzinfo=UTC)
 FROST = {"canopy_c": -1.9, "t10_c": -2.2, "stage": "full bloom", "projected_c": -3.1, "starts": ["wm-3", "z7a"]}
@@ -55,16 +56,12 @@ def test_webhook_body_is_stable_json():
 
 @pytest.fixture
 def farm(db):
-    with db.transaction() as s:
-        f = FarmRow(name="F", lat=47, lon=-120)
-        s.add(f)
-        s.flush()
-        s.add_all([
-            ContactRow(farm_id=f.id, name="Rosa", phone="+15095550150", language="es", units="F"),
-            ContactRow(farm_id=f.id, name="Ops", webhook_url="https://ops.example/frost"),
-            ContactRow(farm_id=f.id, name="Lead", email="lead@example.org", tier=2),
-        ])
-        return f.id
+    return farm_with_contacts(
+        db,
+        dict(name="Rosa", phone="+15095550150", language="es", units="F"),
+        dict(name="Ops", webhook_url="https://ops.example/frost"),
+        dict(name="Lead", email="lead@example.org", tier=2),
+    )
 
 
 def test_each_contact_gets_their_own_rendering(db, farm):

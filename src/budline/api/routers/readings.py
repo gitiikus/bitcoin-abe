@@ -37,14 +37,7 @@ def push_readings(
     report = ingest_readings(
         session, station, readings, now, source="push", qc_config=QcConfig.from_settings(request.app.state.settings)
     )
-    return IngestOut(
-        received=report.received,
-        stored=report.stored,
-        duplicates=report.duplicates,
-        rejected=report.rejected,
-        partial=report.partial,
-        issues=report.issue_counts(),
-    )
+    return IngestOut.model_validate({**report.__dict__, "issues": report.issue_counts()})
 
 
 @router.get("", response_model=list[ReadingOut])

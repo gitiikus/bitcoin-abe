@@ -9,7 +9,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from budline.db.models import ApiTokenRow, StationRow
+from budline.db.models import ApiTokenRow, EquipmentRow, StationRow
 
 PREFIX_LEN = 8
 TOKEN_TAG = "bdl"
@@ -33,15 +33,17 @@ def issue(
     *,
     user_id: int | None = None,
     station_id: int | None = None,
+    equipment_id: int | None = None,
     expires_at: datetime | None = None,
 ) -> IssuedToken:
-    if (user_id is None) == (station_id is None):
-        raise ValueError("a token belongs to exactly one user or one station")
+    if sum(x is not None for x in (user_id, station_id, equipment_id)) != 1:
+        raise ValueError("a token belongs to exactly one user, station or controller")
     prefix = secrets.token_hex(PREFIX_LEN // 2)
     secret = secrets.token_urlsafe(32)
     row = ApiTokenRow(
         user_id=user_id,
         station_id=station_id,
+        equipment_id=equipment_id,
         label=label,
         prefix=prefix,
         secret_hash=_digest(secret, pepper),
@@ -91,3 +93,10 @@ def issue_station_token(session: Session, pepper: str, farm_id: int, code: str) 
     if station is None or not station.active:
         raise LookupError(f"station {code!r} not found")
     return issue(session, pepper, f"logger {code}", [], station_id=station.id)
+
+
+def issue_controller_token(session: Session, pepper: str, controller_id: str) -> IssuedToken:
+    eq = session.scalar(select(EquipmentRow).where(EquipmentRow.controller_id == controller_id))
+    if eq is None or eq.retired_at is not None:
+        raise LookupError(f"controller {controller_id!r} not found")
+    return issue(session, pepper, f"controller {controller_id}", [], equipment_id=eq.id)

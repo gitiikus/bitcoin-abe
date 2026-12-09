@@ -68,3 +68,15 @@ DAWN = datetime(2025, 4, 12, 13, 20, tzinfo=UTC)
 
 def conditions(canopy: float, at: datetime = FROST_NIGHT, sunrise: datetime | None = DAWN, **kw) -> Conditions:
     return Conditions(at, canopy, kw.pop("critical", FULL_BLOOM_T10), sunrise=sunrise, **kw)
+
+
+def farm_with_contacts(db, *contacts: dict, timezone: str = "UTC") -> int:
+    """A bare farm row plus contacts given as ContactRow keyword dicts. Returns the farm id."""
+    from budline.db.models import ContactRow, FarmRow
+
+    with db.transaction() as s:
+        farm = FarmRow(name="F", lat=47, lon=-120, timezone=timezone)
+        s.add(farm)
+        s.flush()
+        s.add_all(ContactRow(farm_id=farm.id, **c) for c in contacts)
+        return farm.id

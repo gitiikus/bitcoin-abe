@@ -1,6 +1,7 @@
 from budline.auth.passwords import hash_password, needs_rehash, verify_password
 from budline.auth.permissions import (
     Action,
+    Device,
     Forbidden,
     Grant,
     Principal,
@@ -11,6 +12,7 @@ from budline.auth.permissions import (
 
 __all__ = [
     "Action",
+    "Device",
     "Forbidden",
     "Grant",
     "Principal",

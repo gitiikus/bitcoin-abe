@@ -34,24 +34,12 @@ def test_dew_point_rejects_bad_rh(rh):
         psychro.dew_point(10, rh)
 
 
-@pytest.mark.parametrize(("t", "rh"), [(12.0, 63.0), (-3.0, 85.0), (25.0, 20.0)])
-def test_relative_humidity_inverts_dew_point(t, rh):
-    assert psychro.relative_humidity(t, psychro.dew_point(t, rh)) == pytest.approx(rh, abs=0.05)
 
 
-def test_relative_humidity_rejects_supersaturation():
-    with pytest.raises(ValueError):
-        psychro.relative_humidity(1.0, 3.0)
 
 
-def test_frost_point_sits_between_dew_point_and_air():
-    td = psychro.dew_point(-2.0, 70.0)
-    tf = psychro.frost_point(-2.0, 70.0)
-    assert td < tf < -2.0
 
 
-def test_frost_point_above_freezing_is_dew_point():
-    assert psychro.frost_point(8.0, 60.0) == pytest.approx(psychro.dew_point(8.0, 60.0), abs=1e-3)
 
 
 WET_BULB_CASES = [

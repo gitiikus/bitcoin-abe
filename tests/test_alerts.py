@@ -15,10 +15,10 @@ from budline.alerts import (
     reconcile,
     station_signals,
 )
-from budline.db.models import AlertRow, ContactRow, DeliveryRow, FarmRow
+from budline.db.models import AlertRow, DeliveryRow
 from budline.engine import EvaluationContext, RiskLevel, StageState, evaluate_block
 from budline.stations.health import HealthStatus, StationHealth
-from tests.factories import FROST_NIGHT, make_block, trailing_series
+from tests.factories import FROST_NIGHT, farm_with_contacts, make_block, trailing_series
 
 T0 = datetime(2025, 4, 13, 9, 0, tzinfo=UTC)
 POLICY = AlertPolicy(resolve_after=timedelta(minutes=30), escalate_after=timedelta(minutes=10))
@@ -26,19 +26,13 @@ POLICY = AlertPolicy(resolve_after=timedelta(minutes=30), escalate_after=timedel
 
 @pytest.fixture
 def farm(db):
-    with db.transaction() as s:
-        f = FarmRow(name="F", lat=47, lon=-120)
-        s.add(f)
-        s.flush()
-        s.add_all(
-            [
-                ContactRow(farm_id=f.id, name="Ana", phone="+15095550101", tier=1),
-                ContactRow(farm_id=f.id, name="Ben", email="ben@example.org", tier=1, blocks=["b9"]),
-                ContactRow(farm_id=f.id, name="Cruz", phone="+15095550199", email="cruz@example.org", tier=2),
-                ContactRow(farm_id=f.id, name="Dee", phone="+15095550142", tier=1, min_level=3),
-            ]
-        )
-        return f.id
+    return farm_with_contacts(
+        db,
+        dict(name="Ana", phone="+15095550101", tier=1),
+        dict(name="Ben", email="ben@example.org", tier=1, blocks=["b9"]),
+        dict(name="Cruz", phone="+15095550199", email="cruz@example.org", tier=2),
+        dict(name="Dee", phone="+15095550142", tier=1, min_level=3),
+    )
 
 
 def sig(level, subject="block:b7", block="b7", summary="canopy -1.9C"):

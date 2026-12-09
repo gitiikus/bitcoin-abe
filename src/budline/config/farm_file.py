@@ -47,6 +47,7 @@ class LinkEntry(_Strict):
 
 class WindMachineEntry(_Strict):
     id: str
+    controller_id: str | None = Field(None, min_length=3, max_length=64)
     power: PowerSource = PowerSource.DIESEL
     hub_height_m: float = 10.5
     coverage_radius_m: float = Field(110.0, gt=0)
@@ -56,6 +57,7 @@ class WindMachineEntry(_Strict):
 
 class SprinklerEntry(_Strict):
     id: str
+    controller_id: str | None = Field(None, min_length=3, max_length=64)
     area_ha: float | None = Field(None, gt=0)
     area_ac: float | None = Field(None, gt=0, exclude=True)
     rate_mm_h: float | None = Field(None, gt=0)
@@ -81,6 +83,7 @@ class SprinklerEntry(_Strict):
 
 class HeaterEntry(_Strict):
     id: str
+    controller_id: str | None = Field(None, min_length=3, max_length=64)
     kind: HeaterKind
     count: int = Field(gt=0)
     area_ha: float = Field(gt=0)
@@ -135,6 +138,11 @@ class FarmFileModel(_Strict):
             e.id for b in self.blocks for e in (*b.wind_machines, *b.sprinkler_zones, *b.heaters)
         ]
         _unique("equipment", equipment)
+        _unique(
+            "controller",
+            [e.controller_id for b in self.blocks for e in (*b.wind_machines, *b.sprinkler_zones, *b.heaters)
+             if e.controller_id],
+        )
         known = set(station_ids)
         sources = {w.id for w in self.water_sources}
         for b in self.blocks:
@@ -181,6 +189,7 @@ class Farm:
     blocks: dict[str, Block] = field(default_factory=dict)
     water: dict[str, WaterSource] = field(default_factory=dict)
     zone_sources: dict[str, str] = field(default_factory=dict)
+    controllers: dict[str, str] = field(default_factory=dict)
 
 
 def _format_errors(err: ValidationError) -> list[str]:
@@ -223,15 +232,17 @@ def parse_farm(data: dict, registry: TableRegistry = DEFAULT_TABLES) -> Farm:
         for z in b.sprinkler_zones:
             if z.source:
                 farm.zone_sources[z.id] = z.source
+        for e in (*b.wind_machines, *b.sprinkler_zones, *b.heaters):
+            if e.controller_id:
+                farm.controllers[e.id] = e.controller_id
     return farm
 
 
 def _block(b: BlockEntry, farm: FarmSection) -> Block:
-    wind = [codec.from_spec(codec.WIND, m.id, m.model_dump(exclude={"id"})) for m in b.wind_machines]
-    zones = [
-        codec.from_spec(codec.SPRINKLER, z.id, z.model_dump(exclude={"id", "source"})) for z in b.sprinkler_zones
-    ]
-    heaters = [codec.from_spec(codec.HEATER, h.id, h.model_dump(exclude={"id"})) for h in b.heaters]
+    skip = {"id", "source", "controller_id"}
+    wind = [codec.from_spec(codec.WIND, m.id, m.model_dump(exclude=skip)) for m in b.wind_machines]
+    zones = [codec.from_spec(codec.SPRINKLER, z.id, z.model_dump(exclude=skip)) for z in b.sprinkler_zones]
+    heaters = [codec.from_spec(codec.HEATER, h.id, h.model_dump(exclude=skip)) for h in b.heaters]
     return Block(
         block_id=b.id,
         name=b.name,

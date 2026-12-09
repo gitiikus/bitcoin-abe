@@ -13,6 +13,7 @@ PURGE_JOBS = "purge_jobs"
 ROLLUP_DAYS = "rollup_days"
 FETCH_FORECAST = "fetch_forecast"
 NIGHT_DIGEST = "night_digest"
+EQUIPMENT_CHECK = "equipment_check"
 
 
 def farm_of(ctx: JobContext) -> FarmRow:

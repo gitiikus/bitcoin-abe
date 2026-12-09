@@ -33,6 +33,7 @@ stations = [{ id = "nw-tower" }]
 
   [[blocks.wind_machines]]
   id = "wm-3"
+  controller_id = "FT-2231"
   power = "electric"
   electric_kw = 82
 
