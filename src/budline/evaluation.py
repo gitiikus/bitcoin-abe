@@ -16,10 +16,11 @@ from budline.db.models import (
     EquipmentRow,
     EquipmentRunRow,
     FarmRow,
+    ForecastSnapshotRow,
     StationRow,
 )
 from budline.engine import Assessment, Block, EvaluationContext, StageState, evaluate_block
-from budline.forecast import forecast_night
+from budline.forecast import HourlyPoint, Projection, forecast_night, night_projection
 from budline.operations import latest_observation
 from budline.phenology import DEFAULT_TABLES, TableRegistry
 from budline.phenology.estimate import anchored_estimate, model_for
@@ -160,6 +161,7 @@ def evaluate_farm(
     snap = FarmSnapshot.load(session, farm_id, now)
     in_night = snap.night.contains(now)
     sunrise = latest_sunrise(snap.night, now, snap.farm.lat, snap.farm.lon)
+    external = external_projection(session, farm_id, snap.night, now) if in_night else None
     out = []
     for code, block in sorted(snap.blocks.items()):
         pk = snap.block_pks[code]
@@ -173,7 +175,7 @@ def evaluate_farm(
             stale_after=stale_after,
             sensor_heights=snap.heights,
         )
-        projection = _projection(block, snap.stations, snap.night) if in_night else None
+        projection = _projection(block, snap.stations, snap.night, external) if in_night else None
         a = evaluate_block(block, stage, snap.stations, ctx, projection)
         out.append((a, _store(session, pk, a, stage, now)))
     session.flush()
@@ -188,12 +190,30 @@ def _primary_station_pk(snap: FarmSnapshot, block: Block) -> int | None:
     return None
 
 
-def _projection(block: Block, stations: Mapping[str, Series], night):
+SNAPSHOT_MAX_AGE = timedelta(hours=12)
+
+
+def external_projection(session: Session, farm_id: int, night: Night, now: datetime) -> Projection | None:
+    snap = session.scalar(
+        select(ForecastSnapshotRow)
+        .where(ForecastSnapshotRow.farm_id == farm_id, ForecastSnapshotRow.fetched_at >= now - SNAPSHOT_MAX_AGE)
+        .order_by(ForecastSnapshotRow.fetched_at.desc())
+        .limit(1)
+    )
+    if snap is None:
+        return None
+    points = [HourlyPoint(**{**p, "at": datetime.fromisoformat(p["at"])}) for p in snap.points]
+    return night_projection(points, night)
+
+
+def _projection(block: Block, stations: Mapping[str, Series], night: Night, extra: Projection | None):
+    """Blend the best station's projections with the gridded forecast, if there is one."""
+    extras = [extra] if extra is not None else []
     for link in sorted(block.stations, key=lambda x: -x.weight):
         series = stations.get(link.station_id)
         if series is None or not len(series):
             continue
-        fc = forecast_night(night, series)
+        fc = forecast_night(night, series, extra=extras)
         if fc.best is not None:
             return fc.best
-    return None
+    return extra

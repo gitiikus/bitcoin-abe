@@ -10,11 +10,10 @@ from budline.stations.importers.base import (
     ColumnBinding,
     ImportResult,
     RowError,
+    RowReader,
     WallClock,
     bind_columns,
-    collect_values,
 )
-from budline.stations.readings import Reading
 
 _TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})\s*([ap])m?$", re.IGNORECASE)
 
@@ -39,9 +38,9 @@ class WeatherLinkImporter:
     @staticmethod
     def sniff(head: str) -> bool:
         lines = head.splitlines()
-        if len(lines) < 2 or "\t" not in lines[0]:
+        if len(lines) < 2:
             return False
-        stacked = _stack(lines[0].split("\t"), lines[1].split("\t"))
+        _, stacked = _header(lines)
         return "Date" in stacked and "Time" in stacked and any(c.startswith("Temp") for c in stacked)
 
     def bindings(self) -> list[ColumnBinding]:
@@ -53,14 +52,11 @@ class WeatherLinkImporter:
 
     def parse(self, text: str, station_id: str) -> ImportResult:
         result = ImportResult(source=self.name)
-        lines = [ln for ln in text.splitlines()]
+        lines = text.splitlines()
         if len(lines) < 3:
             result.errors.append(RowError(1, "WeatherLink export needs two header lines"))
             return result
-        delim = "\t" if "\t" in lines[0] else ","
-        top = [c.strip() for c in lines[0].split(delim)]
-        bottom = [c.strip() for c in lines[1].split(delim)]
-        header = _stack(top, bottom)
+        delim, header = _header(lines)
         try:
             date_idx = header.index("Date")
             time_idx = header.index("Time")
@@ -69,28 +65,32 @@ class WeatherLinkImporter:
             return result
         positions = bind_columns(header, self.bindings())
         dir_idx = header.index("Wind Dir") if "Wind Dir" in header else None
-        clock = WallClock(self.tz)
-        for lineno, line in enumerate(lines[2:], start=3):
-            if not line.strip():
-                result.skipped += 1
-                continue
-            cells = [c.strip() for c in line.split(delim)]
-            if len(cells) < len(header):
-                result.errors.append(RowError(lineno, f"short row ({len(cells)} of {len(header)})"))
-                continue
-            naive = _parse_when(cells[date_idx], cells[time_idx])
-            if naive is None:
-                result.errors.append(RowError(lineno, f"bad date/time {cells[date_idx]} {cells[time_idx]}"))
-                continue
-            values = collect_values(cells, positions)
-            if dir_idx is not None:
-                direction = compass_to_degrees(cells[dir_idx])
-                if direction is None:
-                    direction = parse_number(cells[dir_idx])
-                if direction is not None:
-                    values["wind_dir_deg"] = direction
-            result.readings.append(Reading(station_id, clock.stamp(naive), **values))
+
+        def direction(cells) -> dict[str, float]:
+            if dir_idx is None:
+                return {}
+            deg = compass_to_degrees(cells[dir_idx])
+            if deg is None:
+                deg = parse_number(cells[dir_idx])
+            return {} if deg is None else {"wind_dir_deg": deg}
+
+        rows = ((n, [c.strip() for c in line.split(delim)]) for n, line in enumerate(lines[2:], start=3))
+        RowReader(
+            width=len(header),
+            positions=positions,
+            when=lambda cells: _parse_when(cells[date_idx], cells[time_idx]),
+            describe_ts=lambda cells: f"{cells[date_idx]} {cells[time_idx]}",
+            clock=WallClock(self.tz),
+            extra=direction,
+        ).read(result, rows, station_id)
         return result
+
+
+def _header(lines: list[str]) -> tuple[str, list[str]]:
+    delim = "\t" if "\t" in lines[0] else ","
+    top = [c.strip() for c in lines[0].split(delim)]
+    bottom = [c.strip() for c in lines[1].split(delim)]
+    return delim, _stack(top, bottom)
 
 
 def _stack(top: list[str], bottom: list[str]) -> list[str]:

@@ -10,12 +10,11 @@ from budline.stations.importers.base import (
     ColumnBinding,
     ImportResult,
     RowError,
+    RowReader,
     WallClock,
     bind_columns,
-    collect_values,
     sniff_rows,
 )
-from budline.stations.readings import Reading
 
 DEFAULT_COLUMNS: dict[str, str] = {
     "AirTC_Avg": "air_temp_c",
@@ -71,26 +70,27 @@ class Toa5Importer:
         rec_idx = header.index("RECORD") if "RECORD" in header else None
         positions = bind_columns(header, bindings)
 
-        last_record: int | None = None
-        clock = WallClock(self.tz)
-        for offset, row in enumerate(rows[4:], start=5):
-            if not row or all(not c.strip() for c in row):
-                result.skipped += 1
-                continue
-            if len(row) != len(header):
-                result.errors.append(RowError(offset, f"expected {len(header)} fields, got {len(row)}"))
-                continue
-            naive = _parse_ts(row[ts_idx])
-            if naive is None:
-                result.errors.append(RowError(offset, f"bad timestamp {row[ts_idx]!r}"))
-                continue
-            if rec_idx is not None:
-                rec = parse_number(row[rec_idx])
-                if rec is not None and last_record is not None and rec < last_record:
-                    result.meta["record_reset_line"] = str(offset)
-                last_record = int(rec) if rec is not None else last_record
-            values = collect_values(row, positions)
-            result.readings.append(Reading(station_id, clock.stamp(naive), **values))
+        last_record: list[int] = []
+
+        def track_record(lineno: int, row) -> None:
+            if rec_idx is None:
+                return
+            rec = parse_number(row[rec_idx])
+            if rec is None:
+                return
+            if last_record and rec < last_record[-1]:
+                result.meta["record_reset_line"] = str(lineno)
+            last_record[:] = [int(rec)]
+
+        RowReader(
+            width=len(header),
+            exact=True,
+            positions=positions,
+            when=lambda row: _parse_ts(row[ts_idx]),
+            describe_ts=lambda row: repr(row[ts_idx]),
+            clock=WallClock(self.tz),
+            check=track_record,
+        ).read(result, enumerate(rows[4:], start=5), station_id)
         return result
 
     def _bindings(self, header: Sequence[str], unit_row: Sequence[str], result: ImportResult) -> list[ColumnBinding]:

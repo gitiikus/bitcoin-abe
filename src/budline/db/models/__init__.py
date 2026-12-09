@@ -12,7 +12,13 @@ from budline.db.models.farm import (
     StationRow,
 )
 from budline.db.models.jobs import JobRow, ScheduleStateRow
-from budline.db.models.observations import AssessmentRow, QcIssueRow, ReadingRow, StationDayRow
+from budline.db.models.observations import (
+    AssessmentRow,
+    ForecastSnapshotRow,
+    QcIssueRow,
+    ReadingRow,
+    StationDayRow,
+)
 
 __all__ = [
     "AlertRow",
@@ -27,6 +33,7 @@ __all__ = [
     "EquipmentRow",
     "EquipmentRunRow",
     "FarmRow",
+    "ForecastSnapshotRow",
     "JobRow",
     "MembershipRow",
     "QcIssueRow",

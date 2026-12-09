@@ -10,12 +10,11 @@ from budline.stations.importers.base import (
     ColumnBinding,
     ImportResult,
     RowError,
+    RowReader,
     bind_columns,
-    collect_values,
     localise,
     sniff_rows,
 )
-from budline.stations.readings import Reading
 
 
 @dataclass
@@ -47,20 +46,13 @@ class MappedCsvImporter:
         ts_idx = header.index(self.timestamp_column)
         st_idx = header.index(self.station_column) if self.station_column in header else None
 
-        for lineno, row in enumerate(rows, start=2):
-            if not row or all(not c.strip() for c in row):
-                result.skipped += 1
-                continue
-            if len(row) < len(header):
-                result.errors.append(RowError(lineno, "short row"))
-                continue
-            when = self._timestamp(row[ts_idx])
-            if when is None:
-                result.errors.append(RowError(lineno, f"bad timestamp {row[ts_idx]!r}"))
-                continue
-            values = collect_values(row, positions)
-            sid = row[st_idx].strip() if st_idx is not None and row[st_idx].strip() else station_id
-            result.readings.append(Reading(sid, when, **values))
+        RowReader(
+            width=len(header),
+            positions=positions,
+            when=lambda row: self._timestamp(row[ts_idx]),
+            describe_ts=lambda row: repr(row[ts_idx]),
+            station_for=(lambda row: row[st_idx].strip() or None) if st_idx is not None else None,
+        ).read(result, enumerate(rows, start=2), station_id)
         return result
 
     def _timestamp(self, raw: str) -> datetime | None:
@@ -78,8 +70,6 @@ class MappedCsvImporter:
             )
         except ValueError:
             return None
-        if parsed.tzinfo is not None:
+        if parsed.tzinfo is not None or self.tz is None:
             return parsed
-        if self.tz is None:
-            return None
         return localise(parsed, self.tz)

@@ -28,19 +28,21 @@ class Stub:
 
 @pytest.fixture
 def http_stub():
-    """A throwaway local HTTP server that records POSTs and answers with stub.status / stub.reply."""
+    """A throwaway local HTTP server that records requests and answers with stub.status / stub.reply."""
     holder: dict = {}
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             stub: Stub = holder["stub"]
-            raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             stub.calls.append(Recorded(self.path, {k.lower(): v for k, v in self.headers.items()}, raw))
             body = json.dumps(stub.reply).encode()
             self.send_response(stub.status)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        do_GET = do_POST
 
         def log_message(self, *args):
             pass

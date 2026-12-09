@@ -83,7 +83,6 @@ def test_toa5_parses_tower_file():
     assert first.battery_v == pytest.approx(12.61)
     assert first.observed_utc == datetime(2025, 4, 12, 8, 0, tzinfo=UTC)
     assert res.readings[2].air_temp_c is None
-    assert res.span()[1] > res.span()[0]
 
 
 def test_toa5_without_upper_binding_ignores_column():
@@ -195,6 +194,8 @@ def test_mapped_csv_needs_zone_for_naive_times():
     res = imp.parse("ts,t\n2025-04-12T01:00:00,1\n2025-04-12T01:00:00Z,2\n", "s")
     assert len(res.readings) == 1
     assert res.readings[0].air_temp_c == 2
+    assert res.errors[0].line == 2
+    assert "no zone" in res.errors[0].message
 
 
 def test_mapped_csv_epoch():
@@ -235,3 +236,10 @@ def test_decode_strips_bom_and_never_fails():
 def test_read_file_missing(tmp_path):
     with pytest.raises(FileNotFoundError):
         read_file(tmp_path / "nope.dat")
+
+
+def test_weatherlink_comma_export_is_detected():
+    text = "Date,Time,Temp\n,,Out\n04/12/25,1:00a,33.5\n"
+    imp = detect(text, PACIFIC)
+    assert isinstance(imp, WeatherLinkImporter)
+    assert imp.parse(text, "s").readings[0].air_temp_c == pytest.approx(0.833, abs=0.01)

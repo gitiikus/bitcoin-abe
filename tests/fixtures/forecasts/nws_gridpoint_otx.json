@@ -1,0 +1,45 @@
+{
+  "@context": ["https://geojson.org/geojson-ld/geojson-context.jsonld"],
+  "type": "Feature",
+  "properties": {
+    "updateTime": "2025-04-12T21:14:02+00:00",
+    "gridId": "OTX",
+    "gridX": 50,
+    "gridY": 73,
+    "temperature": {
+      "uom": "wmoUnit:degC",
+      "values": [
+        {"validTime": "2025-04-13T00:00:00+00:00/PT2H", "value": 9.4},
+        {"validTime": "2025-04-13T02:00:00+00:00/PT1H", "value": 6.1},
+        {"validTime": "2025-04-13T03:00:00+00:00/PT2H", "value": 3.3},
+        {"validTime": "2025-04-13T05:00:00+00:00/PT3H", "value": 1.1},
+        {"validTime": "2025-04-13T08:00:00+00:00/PT2H", "value": -0.6},
+        {"validTime": "2025-04-13T10:00:00+00:00/PT3H", "value": -1.7},
+        {"validTime": "2025-04-13T13:00:00+00:00/PT1H", "value": -0.6},
+        {"validTime": "2025-04-13T14:00:00+00:00/PT2H", "value": 3.9},
+        {"validTime": "2025-04-13T16:00:00+00:00/P1DT2H", "value": 12.2}
+      ]
+    },
+    "dewpoint": {
+      "uom": "wmoUnit:degC",
+      "values": [
+        {"validTime": "2025-04-13T00:00:00+00:00/PT6H", "value": -3.9},
+        {"validTime": "2025-04-13T06:00:00+00:00/PT10H", "value": -5.0},
+        {"validTime": "2025-04-13T16:00:00+00:00/PT6H", "value": null}
+      ]
+    },
+    "windSpeed": {
+      "uom": "wmoUnit:km_h-1",
+      "values": [
+        {"validTime": "2025-04-13T00:00:00+00:00/PT4H", "value": 9.3},
+        {"validTime": "2025-04-13T04:00:00+00:00/PT10H", "value": 1.9}
+      ]
+    },
+    "skyCover": {
+      "uom": "wmoUnit:percent",
+      "values": [
+        {"validTime": "2025-04-13T00:00:00+00:00/PT16H", "value": 8}
+      ]
+    }
+  }
+}

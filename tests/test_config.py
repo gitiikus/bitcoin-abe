@@ -168,3 +168,11 @@ def test_zone_without_rate_is_reported():
     blocks = [{"id": "a", "name": "A", "crop": "apple", "area_ha": 1, "sprinkler_zones": [{"id": "z", "area_ha": 1}]}]
     with pytest.raises(FarmFileError, match="needs an area and an application rate"):
         parse_farm(base_farm(blocks=blocks))
+
+
+def test_forecast_url_in_farm_file():
+    farm = parse_farm({"farm": {"name": "T", "lat": 46.0, "lon": -120.0,
+                                "forecast_url": "https://api.weather.gov/gridpoints/OTX/50,73"}})
+    assert farm.forecast_url.endswith("50,73")
+    with pytest.raises(FarmFileError, match="forecast_url"):
+        parse_farm({"farm": {"name": "T", "lat": 46.0, "lon": -120.0, "forecast_url": "ftp://x"}})

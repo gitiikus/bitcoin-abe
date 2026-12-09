@@ -73,3 +73,15 @@ class StationDayRow(Base):
     chill_hours: Mapped[float] = mapped_column(Float, default=0.0)
     utah_units: Mapped[float] = mapped_column(Float, default=0.0)
     computed_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ForecastSnapshotRow(Base):
+    __tablename__ = "forecast_snapshots"
+    __table_args__ = (Index("ix_forecast_farm_time", "farm_id", "fetched_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(String(24))
+    fetched_at: Mapped[datetime]
+    source: Mapped[str] = mapped_column(String(300))
+    points: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)

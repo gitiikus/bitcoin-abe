@@ -151,8 +151,10 @@ def forecast_night(
     readings: Sequence[Reading],
     formula: SiteFormula | None = None,
     smooth: timedelta | None = None,
+    extra: Sequence[Projection] = (),
 ) -> OvernightForecast:
-    out = OvernightForecast(night)
+    """Station based projections for the night, plus any supplied from outside (gridded forecasts)."""
+    out = OvernightForecast(night, list(extra))
     series = readings if isinstance(readings, Series) else Series(readings)
     at_sunset = series.nearest(night.sunset, timedelta(minutes=45), field="air_temp_c")
     dew = at_sunset.resolved_dew_point() if at_sunset else None

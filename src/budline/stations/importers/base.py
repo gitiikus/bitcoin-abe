@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -30,12 +30,6 @@ class ImportResult:
     @property
     def ok(self) -> bool:
         return not self.errors
-
-    def span(self) -> tuple[datetime, datetime] | None:
-        if not self.readings:
-            return None
-        stamps = [r.observed_at for r in self.readings]
-        return min(stamps), max(stamps)
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,3 +115,49 @@ def collect_values(row: Sequence[str], positions: dict[int, ColumnBinding]) -> d
         if num is not None:
             values[binding.field] = binding.convert(num)
     return values
+
+
+@dataclass
+class RowReader:
+    """The part every tabular importer shares: skip blanks, check width, stamp, bind, collect.
+
+    when returns a datetime for the row (naive ones go through clock), or None
+    when the timestamp cannot be read. extra adds fields the bindings cannot
+    express, like compass wind directions. check sees every good row first,
+    for importer specific bookkeeping.
+    """
+
+    width: int
+    positions: dict[int, ColumnBinding]
+    when: Callable[[Sequence[str]], datetime | None]
+    describe_ts: Callable[[Sequence[str]], str]
+    clock: WallClock | None = None
+    exact: bool = False
+    extra: Callable[[Sequence[str]], dict[str, float]] | None = None
+    station_for: Callable[[Sequence[str]], str | None] | None = None
+    check: Callable[[int, Sequence[str]], None] | None = None
+
+    def read(self, result: ImportResult, rows: Iterable[tuple[int, Sequence[str]]], station_id: str) -> None:
+        for lineno, row in rows:
+            if not row or all(not c.strip() for c in row):
+                result.skipped += 1
+                continue
+            if len(row) < self.width or (self.exact and len(row) != self.width):
+                result.errors.append(RowError(lineno, f"expected {self.width} fields, got {len(row)}"))
+                continue
+            at = self.when(row)
+            if at is None:
+                result.errors.append(RowError(lineno, f"bad timestamp {self.describe_ts(row)}"))
+                continue
+            if self.check is not None:
+                self.check(lineno, row)
+            if at.tzinfo is None:
+                if self.clock is None:
+                    result.errors.append(RowError(lineno, "timestamp has no zone and none is configured"))
+                    continue
+                at = self.clock.stamp(at)
+            values = collect_values(row, self.positions)
+            if self.extra is not None:
+                values.update(self.extra(row))
+            sid = (self.station_for(row) if self.station_for else None) or station_id
+            result.readings.append(Reading(sid, at, **values))

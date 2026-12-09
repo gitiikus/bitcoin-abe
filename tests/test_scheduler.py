@@ -38,7 +38,9 @@ def test_season(start, end, day, inside):
 
 def test_first_tick_enqueues_everything_due(db, farm):
     got = tick(db, Scheduler(), NIGHT)
-    assert sorted(got) == [f"escalate:{farm}", f"evaluate:{farm}", f"rollup:{farm}", "send", f"stations:{farm}"]
+    assert sorted(got) == [
+        f"escalate:{farm}", f"evaluate:{farm}", f"forecast:{farm}", f"rollup:{farm}", "send", f"stations:{farm}"
+    ]
 
 
 def test_night_cadence(db, farm):
@@ -94,7 +96,7 @@ def test_task_without_interval_is_skipped():
 def test_scheduled_jobs_run(db, farm):
     tick(db, Scheduler(DEFAULT_TASKS), NIGHT)
     w = Worker(db, build_registry(), clock=lambda: NIGHT)
-    assert w.drain() == 5
+    assert w.drain() == 6
     with db.transaction() as s:
         assert {j.status for j in s.scalars(select(JobRow))} == {"done"}
 
