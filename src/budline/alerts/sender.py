@@ -74,6 +74,35 @@ def _recent_to(session: Session, address: str, since: datetime) -> int:
     )
 
 
+@dataclass
+class _Due:
+    """What the send loop needs to know about one pending delivery, alert or not."""
+
+    delivery: DeliveryRow
+    farm_id: int
+    subject: str
+    level: int | None
+    skip: bool
+
+    @classmethod
+    def of(cls, d: DeliveryRow) -> _Due:
+        alert: AlertRow | None = d.alert
+        if alert is None:
+            return cls(d, d.farm_id, d.subject or d.kind, None, False)
+        acked_open = alert.acknowledged_at is not None and alert.resolved_at is None
+        return cls(d, alert.farm_id, f"Frost alert: {alert.subject}", alert.level, acked_open)
+
+
+def _quiet_until(session, policy: SendPolicy, due: _Due, now: datetime, tz_cache: dict) -> datetime | None:
+    if policy.quiet is None or due.level is None or due.level >= policy.quiet.bypass_from:
+        return None
+    tz = tz_cache.get(due.farm_id)
+    if tz is None:
+        tz = tz_cache[due.farm_id] = ZoneInfo(session.get(FarmRow, due.farm_id).timezone)
+    local = now.astimezone(tz)
+    return policy.quiet.ends_after(local) if policy.quiet.contains(local) else None
+
+
 def send_due(
     session: Session,
     now: datetime,
@@ -81,6 +110,11 @@ def send_due(
     policy: SendPolicy | None = None,
     limit: int = 200,
 ) -> SendReport:
+    """Push pending deliveries through their transports.
+
+    Alert deliveries obey acks and quiet hours; digests and other non-alert
+    messages only obey the per-address cap.
+    """
     policy = policy or SendPolicy()
     report = SendReport()
     due = session.scalars(
@@ -91,46 +125,46 @@ def send_due(
     ).all()
     tz_cache: dict[int, ZoneInfo] = {}
     for d in due:
-        alert: AlertRow = d.alert
-        if alert.acknowledged_at is not None and alert.resolved_at is None:
+        item = _Due.of(d)
+        if item.skip:
             d.status = "skipped"
             continue
         transport = transports.get(d.channel)
         if transport is None:
             report.no_transport += 1
             continue
-        if policy.quiet is not None and alert.level < policy.quiet.bypass_from:
-            tz = tz_cache.get(alert.farm_id)
-            if tz is None:
-                tz = tz_cache[alert.farm_id] = ZoneInfo(session.get(FarmRow, alert.farm_id).timezone)
-            local = now.astimezone(tz)
-            if policy.quiet.contains(local):
-                d.next_attempt_at = policy.quiet.ends_after(local)
-                report.deferred += 1
-                continue
+        until = _quiet_until(session, policy, item, now, tz_cache)
+        if until is not None:
+            d.next_attempt_at = until
+            report.deferred += 1
+            continue
         if _recent_to(session, d.address, now - policy.per_address_window) >= policy.per_address_limit:
             d.next_attempt_at = now + policy.per_address_window / 2
             report.deferred += 1
             continue
-        d.attempts += 1
-        try:
-            transport.send(d.address, d.body, f"Frost alert: {alert.subject}")
-        except DeliveryFailed as exc:
-            d.error = str(exc)
-            report.errors.append(f"{d.channel} {d.address}: {exc}")
-            if not exc.retry or d.attempts >= policy.max_attempts:
-                d.status = "failed"
-                report.gave_up += 1
-            else:
-                d.next_attempt_at = now + policy.retry_after * (2 ** (d.attempts - 1))
-                report.failed += 1
-            continue
-        d.status = "sent"
-        d.sent_at = now
-        d.error = None
-        report.sent += 1
+        _attempt(d, transport, item.subject, now, policy, report)
     session.flush()
     return report
+
+
+def _attempt(d: DeliveryRow, transport: Transport, subject: str, now: datetime, policy, report: SendReport) -> None:
+    d.attempts += 1
+    try:
+        transport.send(d.address, d.body, subject)
+    except DeliveryFailed as exc:
+        d.error = str(exc)
+        report.errors.append(f"{d.channel} {d.address}: {exc}")
+        if not exc.retry or d.attempts >= policy.max_attempts:
+            d.status = "failed"
+            report.gave_up += 1
+        else:
+            d.next_attempt_at = now + policy.retry_after * (2 ** (d.attempts - 1))
+            report.failed += 1
+        return
+    d.status = "sent"
+    d.sent_at = now
+    d.error = None
+    report.sent += 1
 
 
 _ACK = re.compile(r"^\s*(?:ack|ok|got\s*it)\s*#?\s*(\d+)\b", re.IGNORECASE)

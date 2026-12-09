@@ -24,6 +24,7 @@ class ContactRow(Base):
     language: Mapped[str] = mapped_column(String(8), default="en")
     units: Mapped[str] = mapped_column(String(1), default="C")
     webhook_url: Mapped[str | None] = mapped_column(String(300))
+    wants_digest: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class AlertRow(Base):
@@ -58,7 +59,10 @@ class DeliveryRow(Base):
     __table_args__ = (Index("ix_deliveries_due", "status", "next_attempt_at"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    alert_id: Mapped[int] = mapped_column(ForeignKey("alerts.id", ondelete="CASCADE"), index=True)
+    alert_id: Mapped[int | None] = mapped_column(ForeignKey("alerts.id", ondelete="CASCADE"), index=True)
+    farm_id: Mapped[int | None] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(12), default="alert")
+    subject: Mapped[str | None] = mapped_column(String(160))
     contact_id: Mapped[int | None] = mapped_column(ForeignKey("contacts.id", ondelete="SET NULL"))
     channel: Mapped[str] = mapped_column(String(12))
     address: Mapped[str] = mapped_column(String(120))
@@ -70,4 +74,4 @@ class DeliveryRow(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
-    alert: Mapped[AlertRow] = relationship(back_populates="deliveries")
+    alert: Mapped[AlertRow | None] = relationship(back_populates="deliveries")

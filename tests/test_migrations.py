@@ -65,3 +65,29 @@ def test_0007_backfills_existing_rows(tmp_path):
     with db.engine.connect() as conn:
         assert conn.execute(text("SELECT language, units FROM contacts")).one() == ("en", "C")
         assert conn.execute(text("SELECT facts FROM alerts")).scalar() == "{}"
+
+
+def test_0009_backfills_delivery_farm_and_downgrades(tmp_path):
+    from sqlalchemy import text
+
+    db = fresh(tmp_path)
+    upgrade(db.engine, "0008")
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO farms (name, timezone, lat, lon, created_at) VALUES ('F','UTC',1,1,'2025-01-01')")
+        )
+        conn.execute(text("INSERT INTO alerts (farm_id, subject, kind, level, peak_level, opened_at, updated_at, "
+                          "tier_notified, summary, facts) VALUES (1,'block:a','frost',2,2,'2025-01-01','2025-01-01',1,"
+                          "'x','{}')"))
+        conn.execute(text("INSERT INTO deliveries (alert_id, channel, address, body, status, attempts, "
+                          "next_attempt_at, created_at) VALUES (1,'sms','+1','x','sent',1,'2025-01-01','2025-01-01')"))
+    upgrade(db.engine)
+    with db.engine.connect() as conn:
+        assert conn.execute(text("SELECT farm_id, kind FROM deliveries")).one() == (1, "alert")
+    with db.engine.begin() as conn:
+        conn.execute(text("INSERT INTO deliveries (farm_id, kind, channel, address, body, status, attempts, "
+                          "next_attempt_at, created_at) VALUES (1,'digest','email','a@x','x','sent',1,"
+                          "'2025-01-01','2025-01-01')"))
+    downgrade(db.engine, "0008")
+    with db.engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM deliveries")).scalar() == 1

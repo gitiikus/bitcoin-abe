@@ -212,6 +212,7 @@ def notify(
                 continue
             d = DeliveryRow(
                 alert=alert,
+                farm_id=alert.farm_id,
                 contact_id=c.id,
                 channel=channel,
                 address=address,

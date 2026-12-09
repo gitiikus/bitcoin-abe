@@ -12,16 +12,33 @@ from budline.engine import RiskLevel
 
 
 @dataclass
-class FrostEvent:
-    block: str
-    started_at: datetime
-    ended_at: datetime
-    peak_level: RiskLevel
-    min_canopy_c: float | None
-    min_margin_c: float | None
-    longest_below_t10_min: int
-    equipment_started: set[str] = field(default_factory=set)
+class Extremes:
+    """Running worst-case figures over a run of assessments. Shared by events and digests."""
+
+    peak_level: RiskLevel = RiskLevel.CLEAR
+    min_canopy_c: float | None = None
+    min_margin_c: float | None = None
+    longest_below_t10_min: int = 0
     samples: int = 0
+
+    def add(self, level: int, canopy_c: float | None, t10_c: float, minutes_below: int) -> None:
+        self.peak_level = max(self.peak_level, RiskLevel(level))
+        if canopy_c is not None:
+            if self.min_canopy_c is None or canopy_c < self.min_canopy_c:
+                self.min_canopy_c = canopy_c
+            margin = canopy_c - t10_c
+            if self.min_margin_c is None or margin < self.min_margin_c:
+                self.min_margin_c = margin
+        self.longest_below_t10_min = max(self.longest_below_t10_min, minutes_below)
+        self.samples += 1
+
+
+@dataclass
+class FrostEvent(Extremes):
+    block: str = ""
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    equipment_started: set[str] = field(default_factory=set)
 
     @property
     def duration(self) -> timedelta:
@@ -30,6 +47,19 @@ class FrostEvent:
     @property
     def damage_suspected(self) -> bool:
         return self.peak_level >= RiskLevel.DAMAGE_LIKELY
+
+    def as_dict(self) -> dict:
+        return {
+            "block": self.block,
+            "started_at": self.started_at,
+            "ended_at": self.ended_at,
+            "peak": self.peak_level.label,
+            "min_canopy_c": self.min_canopy_c,
+            "min_margin_c": self.min_margin_c,
+            "longest_below_t10_min": self.longest_below_t10_min,
+            "equipment_started": sorted(self.equipment_started),
+            "damage_suspected": self.damage_suspected,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,26 +99,18 @@ def detect_events(
     last_at: datetime | None = None
     for p in sorted(points, key=lambda x: x.at):
         hot = p.level >= open_at
-        if not hot or (current is not None and last_at is not None and p.at - last_at > max_gap):
-            if current is not None:
-                events.append(current)
-                current = None
-        if not hot:
-            last_at = p.at
-            continue
-        margin = p.canopy_c - p.t10_c if p.canopy_c is not None else None
-        if current is None:
-            current = FrostEvent(block, p.at, p.at, RiskLevel(p.level), p.canopy_c, margin, p.minutes_below)
-        current.ended_at = p.at
-        current.peak_level = max(current.peak_level, RiskLevel(p.level))
-        if p.canopy_c is not None and (current.min_canopy_c is None or p.canopy_c < current.min_canopy_c):
-            current.min_canopy_c = p.canopy_c
-        if margin is not None and (current.min_margin_c is None or margin < current.min_margin_c):
-            current.min_margin_c = margin
-        current.longest_below_t10_min = max(current.longest_below_t10_min, p.minutes_below)
-        current.equipment_started.update(p.starts)
-        current.samples += 1
+        gap = last_at is not None and p.at - last_at > max_gap
+        if current is not None and (not hot or gap):
+            events.append(current)
+            current = None
         last_at = p.at
+        if not hot:
+            continue
+        if current is None:
+            current = FrostEvent(block=block, started_at=p.at)
+        current.ended_at = p.at
+        current.add(p.level, p.canopy_c, p.t10_c, p.minutes_below)
+        current.equipment_started.update(p.starts)
     if current is not None:
         events.append(current)
     return events

@@ -42,20 +42,7 @@ def frost_events(
     events = [e for e in farm_events(session, farm_id, lo, hi) if principal.can(Action.VIEW, farm_id, e.block)]
     if fmt == "csv":
         return PlainTextResponse(events_csv(events, ZoneInfo(farm.timezone)), media_type="text/csv")
-    return [
-        {
-            "block": e.block,
-            "started_at": e.started_at,
-            "ended_at": e.ended_at,
-            "peak": e.peak_level.label,
-            "min_canopy_c": e.min_canopy_c,
-            "min_margin_c": e.min_margin_c,
-            "longest_below_t10_min": e.longest_below_t10_min,
-            "equipment_started": sorted(e.equipment_started),
-            "damage_suspected": e.damage_suspected,
-        }
-        for e in events
-    ]
+    return [e.as_dict() for e in events]
 
 
 @router.get("/equipment")
@@ -75,20 +62,5 @@ def equipment(
     rows = [u for u in equipment_use(session, farm_id, lo, hi, now) if principal.can(Action.VIEW, farm_id, u.block)]
     if fmt == "csv":
         return PlainTextResponse(usage_csv(rows, prices), media_type="text/csv")
-    return [
-        {
-            "block": u.block,
-            "equipment": u.equipment,
-            "kind": u.kind,
-            "runs": u.runs,
-            "hours": round(u.hours, 2),
-            "fuel": round(u.fuel, 1),
-            "fuel_unit": u.fuel_unit,
-            "kwh": round(u.kwh, 1),
-            "water_m3": round(u.water_m3, 1),
-            "cost": round(u.cost(prices), 2),
-            "currency": request.app.state.settings.prices.currency,
-            "still_running": u.still_running,
-        }
-        for u in rows
-    ]
+    currency = request.app.state.settings.prices.currency
+    return [u.as_dict(prices, currency) for u in rows]

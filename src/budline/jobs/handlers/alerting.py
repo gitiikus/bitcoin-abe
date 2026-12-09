@@ -7,14 +7,14 @@ from budline.alerts import AlertKind, AlertPolicy, due_escalations, frost_signal
 from budline.alerts.channels import Transport
 from budline.alerts.sender import SendPolicy, send_due
 from budline.evaluation import evaluate_farm
-from budline.jobs.handlers.common import SEND_DELIVERIES, changes, farm_of
+from budline.jobs.handlers.common import changes, farm_of, kick_sender
 from budline.jobs.worker import JobContext
 from budline.stations.health import HealthPolicy, station_health
 
 
 def _kick_sender(ctx: JobContext, outcomes) -> None:
     if any(o.queued for o in outcomes):
-        ctx.enqueue(SEND_DELIVERIES, {}, dedupe_key="send", priority=10)
+        kick_sender(ctx)
 
 
 def run_evaluate_farm(ctx: JobContext) -> dict:

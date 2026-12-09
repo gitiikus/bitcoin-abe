@@ -12,6 +12,7 @@ SEND_DELIVERIES = "send_deliveries"
 PURGE_JOBS = "purge_jobs"
 ROLLUP_DAYS = "rollup_days"
 FETCH_FORECAST = "fetch_forecast"
+NIGHT_DIGEST = "night_digest"
 
 
 def farm_of(ctx: JobContext) -> FarmRow:
@@ -24,3 +25,7 @@ def farm_of(ctx: JobContext) -> FarmRow:
 
 def changes(outcomes: list[Outcome]) -> dict[str, str]:
     return {o.alert.subject: o.change.value for o in outcomes if o.change is not Change.UNCHANGED}
+
+
+def kick_sender(ctx: JobContext) -> None:
+    ctx.enqueue(SEND_DELIVERIES, {}, dedupe_key="send", priority=10)

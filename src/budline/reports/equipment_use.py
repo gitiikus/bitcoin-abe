@@ -44,6 +44,22 @@ class Usage:
         fuel_price = prices.propane_per_kg if self.fuel_unit == "kg" else prices.diesel_per_l
         return self.fuel * fuel_price + self.kwh * prices.kwh + self.water_m3 * prices.water_per_m3
 
+    def as_dict(self, prices: Prices, currency: str) -> dict:
+        return {
+            "block": self.block,
+            "equipment": self.equipment,
+            "kind": self.kind,
+            "runs": self.runs,
+            "hours": round(self.hours, 2),
+            "fuel": round(self.fuel, 1),
+            "fuel_unit": self.fuel_unit,
+            "kwh": round(self.kwh, 1),
+            "water_m3": round(self.water_m3, 1),
+            "cost": round(self.cost(prices), 2),
+            "currency": currency,
+            "still_running": self.still_running,
+        }
+
 
 def clipped_hours(started: datetime, stopped: datetime | None, start: datetime, end: datetime, now: datetime) -> float:
     """Hours of a run that fall inside [start, end). Open runs count up to now."""

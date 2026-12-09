@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -14,6 +14,7 @@ from budline.jobs.handlers import (
     ESCALATE,
     EVALUATE_FARM,
     FETCH_FORECAST,
+    NIGHT_DIGEST,
     PURGE_JOBS,
     ROLLUP_DAYS,
     SEND_DELIVERIES,
@@ -45,6 +46,7 @@ class Task:
     priority: int = 100
     per_farm: bool = True
     daily_at: time | None = None
+    season_only: bool = False
 
     def interval(self, at_night: bool, in_season: bool) -> timedelta | None:
         if not in_season:
@@ -60,6 +62,7 @@ DEFAULT_TASKS: tuple[Task, ...] = (
     Task("purge", PURGE_JOBS, None, None, per_farm=False, daily_at=time(11, 0)),
     Task("rollup", ROLLUP_DAYS, timedelta(hours=6), timedelta(hours=6), priority=150),
     Task("forecast", FETCH_FORECAST, timedelta(hours=1), timedelta(hours=3), priority=120),
+    Task("digest", NIGHT_DIGEST, None, None, daily_at=time(7, 30), season_only=True),
 )
 
 
@@ -100,12 +103,18 @@ class Scheduler:
             night_any |= at_night and in_season
             season_any |= in_season
             for task in self.tasks:
-                if task.per_farm and task.daily_at is None:
+                if not task.per_farm or (task.season_only and not in_season):
+                    continue
+                if task.daily_at is not None:
+                    t.daily(task, farm.id, ZoneInfo(farm.timezone))
+                else:
                     t.every(task, task.interval(at_night, in_season), farm.id)
         for task in self.tasks:
+            if task.per_farm:
+                continue
             if task.daily_at is not None:
-                t.daily(task)
-            elif not task.per_farm:
+                t.daily(task, None, UTC)
+            else:
                 t.every(task, task.interval(night_any, season_any), None)
         session.flush()
         return t.report
@@ -133,13 +142,16 @@ class _Tick:
             return
         self._enqueue(task, key, {} if farm_id is None else {"farm_id": farm_id})
 
-    def daily(self, task: Task) -> None:
-        row = self.state.get(task.name)
-        today_at = datetime.combine(self.now.date(), task.daily_at, tzinfo=self.now.tzinfo)
+    def daily(self, task: Task, farm_id: int | None, tz: tzinfo) -> None:
+        """Once per day at daily_at in tz (the farm's own zone for per-farm tasks)."""
+        key = task.name if farm_id is None else f"{task.name}:{farm_id}"
+        row = self.state.get(key)
+        local = self.now.astimezone(tz)
+        today_at = datetime.combine(local.date(), task.daily_at, tzinfo=tz)
         if self.now < today_at or (row is not None and row.last_enqueued_at >= today_at):
             self.report.skipped += 1
             return
-        self._enqueue(task, task.name, {})
+        self._enqueue(task, key, {} if farm_id is None else {"farm_id": farm_id})
 
     def _enqueue(self, task: Task, key: str, payload: dict) -> None:
         job = queue.enqueue(self.session, task.kind, payload, now=self.now, priority=task.priority, dedupe_key=key)

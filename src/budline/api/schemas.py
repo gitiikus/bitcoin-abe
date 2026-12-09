@@ -182,6 +182,7 @@ class ContactIn(BaseModel):
     language: Literal["en", "es"] = "en"
     units: Literal["C", "F"] = "C"
     webhook_url: str | None = Field(None, pattern=r"^https?://\S+$", max_length=300)
+    wants_digest: bool = False
 
 
 class ContactOut(ContactIn):
