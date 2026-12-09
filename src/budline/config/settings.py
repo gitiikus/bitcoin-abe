@@ -31,6 +31,12 @@ class QcSettings(BaseModel):
     overrides: dict[str, dict[str, float]] = {}
 
 
+class LoggingSettings(BaseModel):
+    level: Literal["debug", "info", "warning", "error"] = "info"
+    json_lines: bool = True
+    propagate: bool = True
+
+
 class ApiSettings(BaseModel):
     cache_seconds: float = Field(20.0, gt=0)
     push_per_minute: int = Field(120, ge=1)
@@ -91,6 +97,7 @@ class Settings(BaseSettings):
     prices: PriceSettings = PriceSettings()
     retention: RetentionSettings = RetentionSettings()
     api: ApiSettings = ApiSettings()
+    logging: LoggingSettings = LoggingSettings()
     alerts: AlertSettings = AlertSettings()
 
     @field_validator("timezone")

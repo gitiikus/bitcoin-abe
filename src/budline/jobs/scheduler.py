@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
@@ -24,6 +25,8 @@ from budline.jobs.handlers import (
     SUPPLY_CHECK,
 )
 from budline.solar import night_for
+
+log = logging.getLogger("budline.scheduler")
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,8 +96,14 @@ class Scheduler:
     ) -> int:
         ticks = 0
         while not stop():
-            with db.transaction() as s:
-                self.tick(s, clock())
+            try:
+                with db.transaction() as s:
+                    report = self.tick(s, clock())
+            except Exception:
+                log.exception("scheduler tick failed")
+            else:
+                if report.enqueued:
+                    log.info("queued", extra={"tasks": report.enqueued, "skipped": report.skipped})
             ticks += 1
             sleep(every_s)
         return ticks

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import Counter
+from collections.abc import Iterable
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -8,51 +8,50 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 
 from budline.api.deps import NowDep, SessionDep, get_principal
+from budline.api.middleware import RequestCounter
 from budline.db.models import AssessmentRow, BlockRow, DeliveryRow, FarmRow, JobRow
 
 router = APIRouter(tags=["meta"])
 
-
-class RequestCounter:
-    def __init__(self) -> None:
-        self.by_route: Counter[tuple[str, int]] = Counter()
-
-    def add(self, route: str, status: int) -> None:
-        self.by_route[(route, status)] += 1
+Sample = tuple[float, dict[str, str]]
 
 
-def _line(name: str, value: float, **labels: str) -> str:
+def _line(name: str, value: float, labels: dict[str, str]) -> str:
     if labels:
         inner = ",".join(f'{k}="{v}"' for k, v in sorted(labels.items()))
         return f"{name}{{{inner}}} {value:g}"
     return f"{name} {value:g}"
 
 
-def render(session, now: datetime, counter: RequestCounter | None, cache=None) -> str:
-    lines = ["# TYPE budline_jobs gauge"]
-    for job_status, n in session.execute(select(JobRow.status, func.count()).group_by(JobRow.status)):
-        lines.append(_line("budline_jobs", n, status=job_status))
-    lines.append("# TYPE budline_deliveries_pending gauge")
-    pending = session.scalar(select(func.count()).select_from(DeliveryRow).where(DeliveryRow.status == "pending"))
-    lines.append(_line("budline_deliveries_pending", pending))
-    lines.append("# TYPE budline_evaluation_age_seconds gauge")
+def family(name: str, kind: str, samples: Iterable[Sample]) -> list[str]:
+    """A TYPE line and its samples, in Prometheus text format."""
+    return [f"# TYPE {name} {kind}", *(_line(name, v, labels) for v, labels in samples)]
+
+
+def _evaluation_ages(session, now: datetime) -> list[Sample]:
     newest = session.execute(
         select(FarmRow.name, func.max(AssessmentRow.evaluated_at))
         .join(BlockRow, BlockRow.farm_id == FarmRow.id)
         .join(AssessmentRow, AssessmentRow.block_id == BlockRow.id, isouter=True)
         .group_by(FarmRow.name)
     ).all()
-    for name, at in newest:
-        if at is not None:
-            lines.append(_line("budline_evaluation_age_seconds", max((now - at).total_seconds(), 0), farm=name))
+    return [(max((now - at).total_seconds(), 0), {"farm": name}) for name, at in newest if at is not None]
+
+
+def render(session, now: datetime, counter: RequestCounter | None, cache=None) -> str:
+    jobs = session.execute(select(JobRow.status, func.count()).group_by(JobRow.status)).all()
+    pending = session.scalar(select(func.count()).select_from(DeliveryRow).where(DeliveryRow.status == "pending"))
+    lines = family("budline_jobs", "gauge", [(n, {"status": st}) for st, n in jobs])
+    lines += family("budline_deliveries_pending", "gauge", [(pending, {})])
+    lines += family("budline_evaluation_age_seconds", "gauge", _evaluation_ages(session, now))
     if counter is not None:
-        lines.append("# TYPE budline_http_requests counter")
-        for (route, code), n in sorted(counter.by_route.items()):
-            lines.append(_line("budline_http_requests", n, route=route, status=str(code)))
+        lines += family("budline_http_requests", "counter",
+                        [(n, {"route": r, "status": str(c)}) for (r, c), n in sorted(counter.by_route.items())])
+        lines += family("budline_http_request_seconds_sum", "counter",
+                        [(round(s, 6), {"route": r}) for r, s in sorted(counter.seconds.items())])
     if cache is not None:
-        lines.append("# TYPE budline_cache_hits counter")
-        lines.append(_line("budline_cache_hits", cache.stats.hits))
-        lines.append(_line("budline_cache_misses", cache.stats.misses))
+        lines += family("budline_cache_hits", "counter", [(cache.stats.hits, {})])
+        lines += family("budline_cache_misses", "counter", [(cache.stats.misses, {})])
     return "\n".join(lines) + "\n"
 
 

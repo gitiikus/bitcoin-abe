@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from budline import logs
 from budline.config.settings import Settings
 from budline.db.models import JobRow
 from budline.db.session import Database
@@ -129,26 +130,27 @@ class Worker:
 
     def _execute(self, job_id: int) -> None:
         now = self.clock()
-        with self.db.transaction() as s:
+        timer = logs.Timer()
+        with logs.bound(logs.job_id, job_id), self.db.transaction() as s:
             job = s.get(JobRow, job_id)
             handler = self.registry.get(job.kind)
+            log.info("job started", extra={"kind": job.kind, "attempt": job.attempts, "worker": self.name})
 
             def spawn(kind: str, payload: dict | None = None, **kw) -> JobRow:
                 return queue.enqueue(s, kind, payload, now=now, **kw)
 
-            def beat() -> bool:
-                return self._heartbeat(job_id)
-
             savepoint = s.begin_nested()
             try:
-                result = handler(JobContext(s, job, now, spawn, self.settings, beat)) if handler else None
+                ctx = JobContext(s, job, now, spawn, self.settings, lambda: self._heartbeat(job_id))
+                result = handler(ctx) if handler else None
             except Exception as exc:
                 savepoint.rollback()
-                self._record_failure(s, job, now, exc)
+                self._record_failure(s, job, now, exc, timer.ms)
                 return
             savepoint.commit()
             queue.complete(s, job, now, result)
             self._count(job)
+            log.info("job done", extra={"kind": job.kind, "duration_ms": timer.ms})
 
     def _heartbeat(self, job_id: int) -> bool:
         """Push the lease out from a separate connection so other workers see it before we commit.
@@ -169,19 +171,21 @@ class Worker:
                 queue.extend_lease(s, job, self.clock(), self.lease)
             return True
         except Exception:
-            log.warning("could not renew lease on job %s", job_id, exc_info=True)
+            log.warning("could not renew lease", exc_info=True)
             return False
 
-    def _record_failure(self, session: Session, job: JobRow, now: datetime, exc: Exception) -> None:
-        if isinstance(exc, PermanentError):
+    def _record_failure(self, session: Session, job: JobRow, now: datetime, exc: Exception, ms: float) -> None:
+        permanent = isinstance(exc, PermanentError)
+        if permanent:
             job.attempts = job.max_attempts
-            message = f"permanent: {exc}"
-            log.warning("job %s %s gave up: %s", job.id, job.kind, exc)
-        else:
-            message = "".join(traceback.format_exception(exc))
-            log.error("job %s %s failed: %s", job.id, job.kind, exc)
+        message = f"permanent: {exc}" if permanent else "".join(traceback.format_exception(exc))
         queue.fail(session, job, now, message, self.backoff)
         self._count(job, failed=True)
+        extra = {"kind": job.kind, "duration_ms": ms, "status": job.status, "error": str(exc)}
+        if permanent:
+            log.warning("job gave up", extra=extra)
+        else:
+            log.error("job failed", extra=extra, exc_info=exc)
 
     def _count(self, job: JobRow, failed: bool = False) -> None:
         self.stats.ran += 1

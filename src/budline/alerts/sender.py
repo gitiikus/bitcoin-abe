@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -13,6 +14,8 @@ from budline.alerts.channels import DeliveryFailed, Transport
 from budline.alerts.lifecycle import acknowledge
 from budline.db.models import AlertRow, ContactRow, DeliveryRow, FarmRow
 from budline.engine import RiskLevel
+
+log = logging.getLogger("budline.alerts.sender")
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +66,6 @@ class SendReport:
     deferred: int = 0
     gave_up: int = 0
     no_transport: int = 0
-    errors: list[str] = field(default_factory=list)
 
 
 def _recent_to(session: Session, address: str, since: datetime) -> int:
@@ -153,13 +155,15 @@ def _attempt(d: DeliveryRow, transport: Transport, subject: str, now: datetime, 
         transport.send(d.address, d.body, subject)
     except DeliveryFailed as exc:
         d.error = str(exc)
-        report.errors.append(f"{d.channel} {d.address}: {exc}")
-        if not exc.retry or d.attempts >= policy.max_attempts:
+        final = not exc.retry or d.attempts >= policy.max_attempts
+        if final:
             d.status = "failed"
             report.gave_up += 1
         else:
             d.next_attempt_at = now + policy.retry_after * (2 ** (d.attempts - 1))
             report.failed += 1
+        log.warning("delivery failed", extra={"delivery_id": d.id, "channel": d.channel, "attempts": d.attempts,
+                                              "final": final, "error": str(exc)})
         return
     d.status = "sent"
     d.sent_at = now

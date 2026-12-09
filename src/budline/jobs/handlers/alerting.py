@@ -65,9 +65,6 @@ def run_escalations(ctx: JobContext) -> dict:
 
 def make_sender(transports: dict[str, Transport], policy: SendPolicy | None = None):
     def run_send_deliveries(ctx: JobContext) -> dict:
-        report = send_due(ctx.session, ctx.now, transports, policy)
-        out = asdict(report)
-        out["errors"] = out["errors"][:20]
-        return out
+        return asdict(send_due(ctx.session, ctx.now, transports, policy))
 
     return run_send_deliveries
