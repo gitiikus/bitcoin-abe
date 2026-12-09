@@ -112,6 +112,36 @@ def ice_accumulation_mm(rate_mm_h: float, hours: float, retained: float = 0.5) -
     return water_mm * 1000.0 / ICE_DENSITY
 
 
+def _wet_bulb(cond: Conditions) -> float | None:
+    if cond.wet_bulb_c is not None:
+        return cond.wet_bulb_c
+    if cond.dew_point_c is None:
+        return None
+    return psychro.wet_bulb(cond.canopy_temp_c, min(cond.dew_point_c, cond.canopy_temp_c))
+
+
+def _decide_off(cond: Conditions, rules: SprinklerRules) -> tuple[Verdict, str]:
+    if cond.dew_point_c is None:
+        if cond.margin_c <= rules.start_margin_c + 1.5:
+            return Verdict.START, "no dew point, starting on a wide air temp margin"
+        return Verdict.STAY_OFF, "no dew point reading"
+    trigger = start_air_temp(cond.critical_temp_c, cond.dew_point_c, rules.start_margin_c)
+    if cond.canopy_temp_c <= trigger:
+        return Verdict.START, f"air {cond.canopy_temp_c:.1f}C at or below start temp {trigger:.1f}C"
+    return Verdict.STAY_OFF, f"start temp is {trigger:.1f}C"
+
+
+def _decide_on(cond: Conditions, rules: SprinklerRules) -> tuple[Verdict, str]:
+    if not cond.past_sunrise(rules.min_after_sunrise):
+        return Verdict.KEEP_RUNNING, "never stop before the sun is on the block"
+    wet_bulb = _wet_bulb(cond)
+    if wet_bulb is None:
+        return Verdict.KEEP_RUNNING, "no wet bulb, hold until ice is visibly sliding"
+    if wet_bulb >= cond.critical_temp_c + rules.stop_wet_bulb_margin_c and cond.canopy_temp_c > 0.0:
+        return Verdict.STOP, f"wet bulb {wet_bulb:.1f}C clear of critical"
+    return Verdict.KEEP_RUNNING, f"wet bulb {wet_bulb:.1f}C still too close"
+
+
 def decide(
     zone: SprinklerZone,
     cond: Conditions,
@@ -122,38 +152,14 @@ def decide(
     warnings: list[str] = []
     if zone.rotation_s > rules.max_rotation_s:
         warnings.append(f"rotation {zone.rotation_s:.0f}s too slow; tissue drops between passes")
-
     if running_since is None:
-        if cond.dew_point_c is None:
-            if cond.margin_c <= rules.start_margin_c + 1.5:
-                return Decision(Verdict.START, ("no dew point, starting on a wide air temp margin",),
-                                warnings=tuple(warnings))
-            return Decision(Verdict.STAY_OFF, ("no dew point reading",), warnings=tuple(warnings))
-        trigger = start_air_temp(cond.critical_temp_c, cond.dew_point_c, rules.start_margin_c)
-        if cond.canopy_temp_c <= trigger:
-            return Decision(
-                Verdict.START,
-                (f"air {cond.canopy_temp_c:.1f}C at or below start temp {trigger:.1f}C",),
-                warnings=tuple(warnings),
-            )
-        return Decision(Verdict.STAY_OFF, (f"start temp is {trigger:.1f}C",), warnings=tuple(warnings))
-
-    hours = ran_for(cond, running_since).total_seconds() / 3600.0
-    ice = ice_accumulation_mm(zone.rate_mm_h, hours)
-    if ice > rules.ice_load_warn_mm:
-        warnings.append(f"about {ice:.0f}mm of ice; check limbs and trellis")
-
-    wet_bulb = cond.wet_bulb_c
-    if wet_bulb is None and cond.dew_point_c is not None:
-        wet_bulb = psychro.wet_bulb(cond.canopy_temp_c, min(cond.dew_point_c, cond.canopy_temp_c))
-    if not cond.past_sunrise(rules.min_after_sunrise):
-        return Decision(Verdict.KEEP_RUNNING, ("never stop before the sun is on the block",), warnings=tuple(warnings))
-    if wet_bulb is None:
-        return Decision(Verdict.KEEP_RUNNING, ("no wet bulb, hold until ice is visibly sliding",),
-                        warnings=tuple(warnings))
-    if wet_bulb >= cond.critical_temp_c + rules.stop_wet_bulb_margin_c and cond.canopy_temp_c > 0.0:
-        return Decision(Verdict.STOP, (f"wet bulb {wet_bulb:.1f}C clear of critical",), warnings=tuple(warnings))
-    return Decision(Verdict.KEEP_RUNNING, (f"wet bulb {wet_bulb:.1f}C still too close",), warnings=tuple(warnings))
+        verdict, why = _decide_off(cond, rules)
+    else:
+        ice = ice_accumulation_mm(zone.rate_mm_h, ran_for(cond, running_since).total_seconds() / 3600.0)
+        if ice > rules.ice_load_warn_mm:
+            warnings.append(f"about {ice:.0f}mm of ice; check limbs and trellis")
+        verdict, why = _decide_on(cond, rules)
+    return Decision(verdict, (why,), warnings=tuple(warnings))
 
 
 @dataclass(frozen=True, slots=True)

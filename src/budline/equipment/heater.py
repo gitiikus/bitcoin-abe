@@ -78,20 +78,22 @@ class HeaterRules:
 def decide(heaters: HeaterSet, cond: Conditions, lit_since: datetime | None, rules: HeaterRules | None = None):
     rules = rules or HeaterRules()
     rise = heaters.expected_rise_c(cond.inversion_c)
-    warnings = []
+    warnings: list[str] = []
     if heaters.density_per_ha < rules.min_density_per_ha:
         warnings.append(f"only {heaters.density_per_ha:.0f} heaters/ha; expect little lift on their own")
+
     if lit_since is None:
-        if cond.margin_c <= rules.light_margin_c:
-            return Decision(Verdict.START, (f"canopy {cond.margin_c:.1f}C from critical",), rise, tuple(warnings))
-        return Decision(Verdict.STAY_OFF, (), warnings=tuple(warnings))
-    burned = ran_for(cond, lit_since)
-    if heaters.burn_limit is not None and burned >= heaters.burn_limit:
+        if cond.margin_c > rules.light_margin_c:
+            return Decision(Verdict.STAY_OFF, (), warnings=tuple(warnings))
+        verdict, why = Verdict.START, f"canopy {cond.margin_c:.1f}C from critical"
+    elif heaters.burn_limit is not None and ran_for(cond, lit_since) >= heaters.burn_limit:
         warnings.append("fuel load spent; refill before relighting")
-        return Decision(Verdict.STOP, ("burn time exhausted",), warnings=tuple(warnings))
-    if cond.margin_c >= rules.out_margin_c and (cond.sunrise is None or cond.past_sunrise()):
-        return Decision(Verdict.STOP, ("canopy safely above critical",))
-    return Decision(Verdict.KEEP_RUNNING, ("still within reach of critical",), rise, tuple(warnings))
+        verdict, why, rise = Verdict.STOP, "burn time exhausted", 0.0
+    elif cond.margin_c >= rules.out_margin_c and (cond.sunrise is None or cond.past_sunrise()):
+        verdict, why, rise = Verdict.STOP, "canopy safely above critical", 0.0
+    else:
+        verdict, why = Verdict.KEEP_RUNNING, "still within reach of critical"
+    return Decision(verdict, (why,), rise, tuple(warnings))
 
 
 def fuel_needed(heaters: HeaterSet, start: datetime, end: datetime) -> float:

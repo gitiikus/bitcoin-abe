@@ -177,20 +177,73 @@ PEACH = CriticalTable(
     ),
 )
 
-CRITICAL_TABLES: dict[str, CriticalTable] = {
-    t.crop: t for t in (APPLE, PEAR, SWEET_CHERRY, PEACH)
-}
+def crop_key(name: str) -> str:
+    return name.strip().lower().replace(" ", "_").replace("-", "_")
+
+
+class TableRegistry:
+    """Critical temperature tables by crop, with optional per-variety overrides.
+
+    Growers with their own bud-cutting data register a variety table; lookups
+    fall back to the crop table when a variety has none.
+    """
+
+    def __init__(self, tables: Iterable[CriticalTable] = ()) -> None:
+        self._crops: dict[str, CriticalTable] = {}
+        self._varieties: dict[tuple[str, str], CriticalTable] = {}
+        self._aliases: dict[str, str] = {}
+        for t in tables:
+            self.register(t)
+
+    def register(self, table: CriticalTable, variety: str | None = None) -> None:
+        crop = crop_key(table.crop)
+        if variety is None:
+            self._crops[crop] = table
+        else:
+            if crop not in self._crops:
+                raise KeyError(f"register the {crop} crop table before its varieties")
+            self._varieties[(crop, crop_key(variety))] = table
+
+    def alias(self, name: str, crop: str) -> None:
+        self._aliases[crop_key(name)] = crop_key(crop)
+
+    def crops(self) -> list[str]:
+        return sorted(self._crops)
+
+    def varieties(self, crop: str) -> list[str]:
+        key = self._resolve(crop)
+        return sorted(v for c, v in self._varieties if c == key)
+
+    def lookup(self, crop: str, variety: str | None = None) -> CriticalTable:
+        key = self._resolve(crop)
+        if variety is not None:
+            hit = self._varieties.get((key, crop_key(variety)))
+            if hit is not None:
+                return hit
+        try:
+            return self._crops[key]
+        except KeyError:
+            raise KeyError(f"no critical temperature table for crop {crop!r}") from None
+
+    def _resolve(self, crop: str) -> str:
+        key = crop_key(crop)
+        return self._aliases.get(key, key)
+
+
+def default_registry() -> TableRegistry:
+    reg = TableRegistry([APPLE, PEAR, SWEET_CHERRY, PEACH])
+    reg.alias("cherry", "sweet_cherry")
+    reg.alias("nectarine", "peach")
+    return reg
+
+
+DEFAULT_TABLES = default_registry()
+CRITICAL_TABLES = {t.crop: t for t in (APPLE, PEAR, SWEET_CHERRY, PEACH)}
 
 
 def known_crops() -> list[str]:
-    return sorted(CRITICAL_TABLES)
+    return DEFAULT_TABLES.crops()
 
 
-def critical_table(crop: str) -> CriticalTable:
-    key = crop.strip().lower().replace(" ", "_").replace("-", "_")
-    if key == "cherry":
-        key = "sweet_cherry"
-    try:
-        return CRITICAL_TABLES[key]
-    except KeyError:
-        raise KeyError(f"no critical temperature table for crop {crop!r}") from None
+def critical_table(crop: str, variety: str | None = None) -> CriticalTable:
+    return DEFAULT_TABLES.lookup(crop, variety)

@@ -99,29 +99,23 @@ def test_never_stops_before_sunrise():
     assert d.verdict is Verdict.KEEP_RUNNING
 
 
-def test_stops_after_sunrise_when_wet_bulb_clear():
-    at = SUNRISE + timedelta(hours=1)
-    d = sp.decide(zone(), cond(2.5, dew=-1.0, at=at), NOW)
-    assert d.verdict is Verdict.STOP
+AFTER = SUNRISE + timedelta(hours=1)
 
 
-def test_holds_when_dry_air_keeps_wet_bulb_low():
-    at = SUNRISE + timedelta(hours=1)
-    d = sp.decide(zone(), cond(0.5, dew=-14.0, at=at), NOW)
-    assert d.verdict is Verdict.KEEP_RUNNING
-    assert "wet bulb" in d.reasons[0]
-
-
-def test_explicit_wet_bulb_used():
-    at = SUNRISE + timedelta(hours=1)
-    d = sp.decide(zone(), cond(1.0, dew=None, at=at, wet_bulb=-0.5), NOW)
-    assert d.verdict is Verdict.STOP
-
-
-def test_holds_without_wet_bulb_after_sunrise():
-    at = SUNRISE + timedelta(hours=1)
-    d = sp.decide(zone(), cond(1.0, dew=None, at=at), NOW)
-    assert d.verdict is Verdict.KEEP_RUNNING
+@pytest.mark.parametrize(
+    ("air", "dew", "wet_bulb", "verdict", "fragment"),
+    [
+        (2.5, -1.0, None, Verdict.STOP, "clear of critical"),
+        (0.5, -14.0, None, Verdict.KEEP_RUNNING, "still too close"),
+        (1.0, None, -0.5, Verdict.STOP, "clear of critical"),
+        (1.0, None, None, Verdict.KEEP_RUNNING, "no wet bulb"),
+        (-0.5, -1.0, -0.6, Verdict.KEEP_RUNNING, "still too close"),
+    ],
+)
+def test_after_sunrise_stop_rules(air, dew, wet_bulb, verdict, fragment):
+    d = sp.decide(zone(), cond(air, dew=dew, at=AFTER, wet_bulb=wet_bulb), NOW)
+    assert d.verdict is verdict
+    assert fragment in d.reasons[0]
 
 
 def test_ice_load_warning_after_long_run():

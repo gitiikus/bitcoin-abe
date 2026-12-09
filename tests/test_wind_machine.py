@@ -70,19 +70,17 @@ def test_blocked_start(machine, inv, wind, fragment):
     assert any(fragment in r for r in d.reasons)
 
 
-def test_minimum_runtime_holds(machine):
-    d = wm.decide(machine, cond(CRIT + 5, inversion=0.1), NOW - timedelta(minutes=10))
-    assert d.verdict is Verdict.KEEP_RUNNING
-
-
-def test_stops_when_inversion_gone_and_safe(machine):
-    d = wm.decide(machine, cond(CRIT + 0.5, inversion=0.2), NOW - timedelta(hours=2))
-    assert d.verdict is Verdict.STOP
-
-
-def test_keeps_running_below_critical_even_without_inversion(machine):
-    d = wm.decide(machine, cond(CRIT - 0.3, inversion=0.2), NOW - timedelta(hours=2))
-    assert d.verdict is Verdict.KEEP_RUNNING
+@pytest.mark.parametrize(
+    ("canopy", "inversion", "ran", "verdict"),
+    [
+        (CRIT + 5, 0.1, timedelta(minutes=10), Verdict.KEEP_RUNNING),
+        (CRIT + 0.5, 0.2, timedelta(hours=2), Verdict.STOP),
+        (CRIT - 0.3, 0.2, timedelta(hours=2), Verdict.KEEP_RUNNING),
+        (CRIT + 0.4, 2.5, timedelta(hours=2), Verdict.KEEP_RUNNING),
+    ],
+)
+def test_running_machine(machine, canopy, inversion, ran, verdict):
+    assert wm.decide(machine, cond(canopy, inversion=inversion), NOW - ran).verdict is verdict
 
 
 def test_holds_until_after_sunrise(machine):

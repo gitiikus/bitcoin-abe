@@ -2,7 +2,14 @@ from datetime import date, timedelta
 
 import pytest
 
-from budline.phenology import CriticalTable, StageThreshold, critical_table, known_crops
+from budline.phenology import (
+    CriticalTable,
+    StageThreshold,
+    TableRegistry,
+    critical_table,
+    default_registry,
+    known_crops,
+)
 from budline.phenology.degree_days import (
     APPLE_RED_DELICIOUS_F,
     DailyExtremes,
@@ -21,9 +28,42 @@ def test_known_crops_listed():
     assert known_crops() == ["apple", "peach", "pear", "sweet_cherry"]
 
 
-@pytest.mark.parametrize("alias", ["Apple", " apple ", "sweet-cherry", "cherry", "Sweet Cherry"])
-def test_crop_aliases(alias):
-    assert critical_table(alias).crop in {"apple", "sweet_cherry"}
+@pytest.mark.parametrize(
+    ("alias", "crop"),
+    [("Apple", "apple"), (" apple ", "apple"), ("sweet-cherry", "sweet_cherry"), ("cherry", "sweet_cherry"),
+     ("Sweet Cherry", "sweet_cherry"), ("Nectarine", "peach")],
+)
+def test_crop_aliases(alias, crop):
+    assert critical_table(alias).crop == crop
+
+
+def _honeycrisp():
+    return CriticalTable(
+        "apple",
+        "grower bud cuttings",
+        (StageThreshold("silver_tip", "Silver tip", -8.0, -15.0), StageThreshold("green_tip", "Green tip", -6, -10)),
+    )
+
+
+def test_variety_override_and_fallback():
+    reg = default_registry()
+    reg.register(_honeycrisp(), variety="Honeycrisp")
+    assert reg.lookup("apple", "honeycrisp").source == "grower bud cuttings"
+    assert reg.lookup("apple", "Gala").source != "grower bud cuttings"
+    assert reg.lookup("apple").source != "grower bud cuttings"
+    assert reg.varieties("Apple") == ["honeycrisp"]
+
+
+def test_variety_needs_crop_first():
+    reg = TableRegistry()
+    with pytest.raises(KeyError):
+        reg.register(_honeycrisp(), variety="honeycrisp")
+
+
+def test_registries_are_independent():
+    reg = default_registry()
+    reg.register(_honeycrisp(), variety="honeycrisp")
+    assert default_registry().varieties("apple") == []
 
 
 def test_unknown_crop():
